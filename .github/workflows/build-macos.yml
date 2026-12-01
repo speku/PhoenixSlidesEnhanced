@@ -2,7 +2,7 @@ name: Build macOS app
 
 on:
   push:
-    branches: [master]
+    branches: [codex/v1.7.0-build-fallback]
   workflow_dispatch:
 
 permissions:
@@ -10,12 +10,13 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          ref: refs/tags/v1.7.0
 
       - name: Build universal Release app
         run: |
