@@ -1,0 +1,53 @@
+name: Build macOS app
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build universal Release app
+        run: |
+          xcodebuild -project creevey.xcodeproj -target 'Phoenix Slides' \
+            -configuration Release SYMROOT="$RUNNER_TEMP/build" \
+            'ARCHS=arm64 x86_64' ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO
+
+      - name: Verify and package app
+        id: package
+        run: |
+          app="$RUNNER_TEMP/build/Release/Phoenix Slides.app"
+          plist="$app/Contents/Info.plist"
+          settings=$(xcodebuild -project creevey.xcodeproj -target 'Phoenix Slides' \
+            -configuration Release -showBuildSettings)
+          version=$(awk -F ' = ' '/^[[:space:]]*MARKETING_VERSION = / { print $2 }' <<< "$settings")
+          build=$(awk -F ' = ' '/^[[:space:]]*CURRENT_PROJECT_VERSION = / { print $2 }' <<< "$settings")
+          test -n "$version"
+          test -n "$build"
+          test "$version" = "$(plutil -extract CFBundleShortVersionString raw "$plist")"
+          test "$build" = "$(plutil -extract CFBundleVersion raw "$plist")"
+          test "$(plutil -extract CFBundleIdentifier raw "$plist")" = net.blyt.phoenixslides
+          lipo "$app/Contents/MacOS/Phoenix Slides" -verify_arch arm64
+          lipo "$app/Contents/MacOS/Phoenix Slides" -verify_arch x86_64
+          codesign --force --sign - "$app"
+          codesign --verify --strict --verbose=2 "$app"
+          archive="$RUNNER_TEMP/Phoenix-Slides-${version}-build-${build}-macOS.zip"
+          ditto -c -k --keepParent "$app" "$archive"
+          printf 'archive=%s\n' "$archive" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.package.outputs.archive }}
+          archive: false
+          if-no-files-found: error
+          overwrite: true

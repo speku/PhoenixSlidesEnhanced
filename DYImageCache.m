@@ -10,6 +10,30 @@
 #import "DYImageCache.h"
 #import "DYCarbonGoodies.h"
 #import <sys/stat.h>
+@import AVFoundation;
+
+NSString * const DYVideoThumbnailStartPercentKey = @"videoThumbnailStartPercent";
+
+BOOL FileIsPreviewableVideo(NSString *path) {
+	return [path.pathExtension.lowercaseString isEqualToString:@"mp4"];
+}
+
+double DYVideoThumbnailStartFraction(void) {
+	id value = [NSUserDefaults.standardUserDefaults objectForKey:DYVideoThumbnailStartPercentKey];
+	double percent = [value respondsToSelector:@selector(doubleValue)] ? [value doubleValue] : 10.0;
+	return isfinite(percent) ? MAX(0.0, MIN(100.0, percent)) / 100.0 : 0.1;
+}
+
+CMTime DYVideoTimeAtFraction(CMTime duration, double fraction) {
+	if (!CMTIME_IS_NUMERIC(duration) || CMTimeCompare(duration, kCMTimeZero) <= 0 || !isfinite(fraction))
+		return kCMTimeInvalid;
+	if (fraction >= 1.0) {
+		// The last playable frame precedes the duration.
+		CMTime tick = CMTimeMake(1, MAX(duration.timescale, 60000));
+		return CMTimeMaximum(kCMTimeZero, CMTimeSubtract(duration, tick));
+	}
+	return CMTimeMultiplyByFloat64(duration, MAX(0.0, fraction));
+}
 
 #define N_StringFromFileSize_UNITS 3
 NSString *FileSize2String(unsigned long long fileSize) {
@@ -49,6 +73,8 @@ static CGImageSourceRef CGImageSourceCreateFromPath(NSString *path) {
 @interface DYImageInfo () <NSDiscardableContent>
 @property unsigned int counter;
 @property (nonatomic, strong) NSImage *image;
+@property (nonatomic, strong) NSNumber *videoThumbnailFraction;
+@property (nonatomic, readonly) BOOL isCurrentThumbnail;
 @end
 @implementation DYImageInfo
 @synthesize image, path;
@@ -68,6 +94,10 @@ static CGImageSourceRef CGImageSourceCreateFromPath(NSString *path) {
 }
 - (NSString *)pixelSizeAsString {
 	return [NSString stringWithFormat:@"%dx%d", (unsigned int)pixelSize.width, (unsigned int)pixelSize.height];
+}
+
+- (BOOL)isCurrentThumbnail {
+	return !_videoThumbnailFraction || _videoThumbnailFraction.doubleValue == DYVideoThumbnailStartFraction();
 }
 
 - (BOOL)hasFullSizeImage {
@@ -415,6 +445,45 @@ static void ScaleCGImage(CGImageSourceRef orig, CGSize boundingSize, DYImageInfo
 	}
 }
 
+static void CreateVideoThumbnail(DYImageInfo *imgInfo, CGSize boundingSize) {
+	AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:imgInfo.path isDirectory:NO]
+										  options:@{ AVURLAssetPreferPreciseDurationAndTimingKey: @YES }];
+	AVAssetTrack *track;
+	for (AVAssetTrack *candidate in [asset tracksWithMediaType:AVMediaTypeVideo]) {
+		if (!candidate.isEnabled) continue;
+		track = candidate;
+		break;
+	}
+	CMTime duration = asset.duration;
+	CMTime time = DYVideoTimeAtFraction(duration, imgInfo.videoThumbnailFraction.doubleValue);
+	if (!track || !CMTIME_IS_NUMERIC(time)) return;
+
+	AVAssetImageGenerator *generator = [[AVAssetImageGenerator alloc] initWithAsset:asset];
+	generator.maximumSize = boundingSize;
+	generator.appliesPreferredTrackTransform = YES;
+	generator.requestedTimeToleranceBefore = kCMTimeZero;
+	generator.requestedTimeToleranceAfter = kCMTimeZero;
+	// Local thumbnail requests use the cache's synchronous decoding path, which runs off the main thread.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+	CGImageRef frame = [generator copyCGImageAtTime:time actualTime:NULL error:NULL];
+	if (!frame) {
+		// A gap in the video may leave no frame at the requested time.
+		// The sample cursor selects the preceding frame, or the first frame if none precedes it.
+		AVSampleCursor *cursor = [track makeSampleCursorWithPresentationTimeStamp:time];
+		CMTime sampleTime = cursor ? cursor.presentationTimeStamp : kCMTimeInvalid;
+		if (CMTIME_IS_NUMERIC(sampleTime) && CMTimeCompare(sampleTime, time) != 0)
+			frame = [generator copyCGImageAtTime:sampleTime actualTime:NULL error:NULL];
+	}
+#pragma clang diagnostic pop
+	if (frame) {
+		imgInfo.image = [[NSImage alloc] initWithCGImage:frame size:NSZeroSize];
+		CFRelease(frame);
+		CGRect trackRect = CGRectApplyAffineTransform((CGRect){CGPointZero, track.naturalSize}, track.preferredTransform);
+		imgInfo->pixelSize = trackRect.size;
+	}
+}
+
 - (void)createScaledImage:(DYImageInfo *)imgInfo {
 	if (imgInfo->fileSize == 0)
 		return;  // nsimage crashes on zero-length files
@@ -495,7 +564,16 @@ static void ScaleCGImage(CGImageSourceRef orig, CGSize boundingSize, DYImageInfo
 	if (![self attemptLockOnFile:s checkCache:YES]) return NO;
 	
 	DYImageInfo *result = [[DYImageInfo alloc] initWithPath:s];
-	if (q == DYImageQualityFull)
+	if (q != DYImageQualityFull && FileIsPreviewableVideo(s)) {
+		result->quality = q;
+		do {
+			result.videoThumbnailFraction = @(DYVideoThumbnailStartFraction());
+			result.image = nil;
+			result->pixelSize = NSZeroSize;
+			if (result->fileSize != 0)
+				CreateVideoThumbnail(result, boundingSize);
+		} while (!result.isCurrentThumbnail);
+	} else if (q == DYImageQualityFull)
 		[self createFullsizeImage:result];
 	else
 	{
@@ -520,7 +598,7 @@ static void ScaleCGImage(CGImageSourceRef orig, CGSize boundingSize, DYImageInfo
 // Returns NO if already cached or we've been told to stop caching operations.
 - (BOOL)attemptLockOnFile:(NSString *)s checkCache:(BOOL)checkCache {
 	[cacheLock lock];
-	if ((checkCache && CacheContains(s)) || cachingShouldStop) {
+	if ((checkCache && [images objectForKey:s].isCurrentThumbnail) || cachingShouldStop) {
 		// abort if already cached OR slideshow ended
 		[cacheLock unlock];
 		return NO;
@@ -609,7 +687,7 @@ static void ScaleCGImage(CGImageSourceRef orig, CGSize boundingSize, DYImageInfo
 		i = _stupidCacheWorkaround;
 		_stupidCacheWorkaround = nil;
 	}
-	return i;
+	return i.isCurrentThumbnail ? i : nil;
 }
 
 - (NSImage *)imageForKey:(NSString *)s {
@@ -618,7 +696,7 @@ static void ScaleCGImage(CGImageSourceRef orig, CGSize boundingSize, DYImageInfo
 
 - (NSImage *)imageForKeyInvalidatingCacheIfNecessary:(NSString *)s {
 	DYImageInfo *imgInfo = [images objectForKey:s] ?: _stupidCacheWorkaround;
-	if (imgInfo) {
+	if (imgInfo.isCurrentThumbnail) {
 		struct stat buf;
 		time_t modTime = stat(s.fileSystemRepresentation, &buf) ? 0 : buf.st_mtimespec.tv_sec;
 

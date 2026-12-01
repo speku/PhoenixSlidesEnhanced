@@ -53,6 +53,7 @@
 - (void)removeImageAtIndex:(NSUInteger)i;
 - (void)moveImageAtIndex:(NSUInteger)fromIdx toIndex:(NSUInteger)toIdx;
 - (void)changeBase:(NSString *)basePath toPath:(NSString *)newBase;
+- (void)resetVideoPreview;
 
 @property (nonatomic, readonly) NSArray *filenames;
 @property (nonatomic, readonly) NSMutableIndexSet *selectedIndexes;
@@ -87,6 +88,7 @@
 - (void)moveElsewhere; // moving a file to the Finder will call this
 - (void)wrappingMatrixSelectionDidChange:(NSIndexSet *)s;
 - (NSImage *)wrappingMatrixWantsImageForFile:(NSString *)filename atIndex:(NSUInteger)i;
+- (void)wrappingMatrixOpenVideoFile:(NSString *)filename;
 - (unsigned short)exifOrientationForFile:(NSString *)s;
 @property (readonly) NSMenu *thumbnailContextMenu;
 @end

@@ -36,6 +36,7 @@ NSMutableAttributedString* Fileinfo2EXIFString(NSString *origPath, DYImageCache 
 NSDirectoryEnumerator *CreeveyEnumerator(NSString *path, BOOL recurseSubfolders);
 - (BOOL)handledDirectory:(NSURL *)url subfolders:(BOOL)recurse e:(NSDirectoryEnumerator *)e;
 - (BOOL)shouldShowFile:(NSURL *)path;
+- (BOOL)shouldShowFileInSlideshow:(NSURL *)url;
 
 - (IBAction)slideshow:(id)sender;
 - (IBAction)slideshowAlternateMode:(id)sender;

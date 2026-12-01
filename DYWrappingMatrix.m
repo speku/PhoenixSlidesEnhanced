@@ -9,8 +9,11 @@
 #import "NSIndexSetSymDiffExtension.h"
 #import "CreeveyMainWindowController.h"
 #import "DYCarbonGoodies.h"
+#import "DYImageCache.h"
 #import "NSMutableArray+DYMovable.h"
 #import "NSColor+TextColor.h"
+
+@import AVFoundation;
 
 #define MAX_EXIF_WIDTH  160
 #define MIN_CELL_WIDTH  40
@@ -82,6 +85,18 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
 
 #pragma mark - DYWrappingMatrix -
 
+@interface DYThumbnailVideoView : NSView
+@property (nonatomic, readonly) AVPlayerLayer *playerLayer;
+@end
+
+@implementation DYThumbnailVideoView
+- (CALayer *)makeBackingLayer { return [AVPlayerLayer layer]; }
+- (AVPlayerLayer *)playerLayer { return (AVPlayerLayer *)self.layer; }
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+@end
+
+static void *VideoPreviewItemStatusContext = &VideoPreviewItemStatusContext;
+
 @interface DYWrappingMatrix () <NSDraggingSource,NSMenuItemValidation>
 - (void)resize:(id)anObject; // called to recalc, set frame height
 @property (nonatomic, strong) NSArray *openWithAppURLs; // saved in mouseDown for subsequent use by the context menu
@@ -93,7 +108,7 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
 	BOOL autoRotate;
 	NSImageCell *myCell;           // one cell, reused for efficiency
 	NSTextFieldCell *myTextCell; // for drawing the file name
-	NSMutableArray *images;
+	NSMutableArray<NSImage *> *images;
 	NSMutableArray *filenames;
 	NSMutableSet *requestedFilenames; // keep track of which files we've requested images for
 	float cellWidth;
@@ -113,6 +128,15 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
 	BOOL _respondsToLoadImageForFile, _respondsToSelectionDidChange;
 	NSMutableArray *_movedUrls, *_originPaths;
 	id __weak _appDelegate;
+
+	NSTrackingArea *_videoTrackingArea;
+	NSString *_videoCandidateFilename, *_videoCandidatePath;
+	NSString *_videoPreviewFilename;
+	NSUInteger _videoPreviewIndex;
+	double _videoPreviewFraction;
+	NSUInteger _videoPreviewSeekGeneration;
+	AVPlayer *_videoPreviewPlayer;
+	DYThumbnailVideoView *_videoPreviewView;
 }
 @synthesize delegate, loadingImage;
 
@@ -233,7 +257,15 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
                         change:(NSDictionary *)c
                        context:(void *)context
 {
-    if ([keyPath isEqual:@"values.DYWrappingMatrixMaxCellWidth"]) {
+	if (context == VideoPreviewItemStatusContext) {
+		AVPlayerItem *item = object;
+		__weak typeof(self) weakSelf = self;
+		dispatch_async(dispatch_get_main_queue(), ^{
+			DYWrappingMatrix *matrix = weakSelf;
+			if (matrix && matrix->_videoPreviewPlayer.currentItem == item && item.status == AVPlayerItemStatusReadyToPlay)
+				[matrix seekVideoPreview];
+		});
+	} else if ([keyPath isEqual:@"values.DYWrappingMatrixMaxCellWidth"]) {
 		self.maxCellWidth = [NSUserDefaults.standardUserDefaults integerForKey:@"DYWrappingMatrixMaxCellWidth"];
 	} else if ([keyPath isEqualToString:@"values.DYWrappingMatrixBgColor"]) {
 		bgColor = [NSKeyedUnarchiver unarchivedObjectOfClass:[NSColor class] fromData:[NSUserDefaults.standardUserDefaults dataForKey:@"DYWrappingMatrixBgColor"] error:NULL];
@@ -242,6 +274,7 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
 }
 
 - (void)dealloc {
+	[_videoPreviewPlayer.currentItem removeObserver:self forKeyPath:@"status" context:VideoPreviewItemStatusContext];
 	NSUserDefaultsController *u = NSUserDefaultsController.sharedUserDefaultsController;
 	[u removeObserver:self forKeyPath:@"values.DYWrappingMatrixMaxCellWidth"];
 	[u removeObserver:self forKeyPath:@"values.DYWrappingMatrixBgColor"];
@@ -251,6 +284,174 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)canBecomeKeyView { return YES; }
 - (BOOL)isFlipped { return YES; }
+
+#pragma mark video previews
+
+- (void)updateTrackingAreas {
+	[super updateTrackingAreas];
+	if (_videoTrackingArea) return;
+	NSTrackingAreaOptions options = NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved |
+		NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect;
+	_videoTrackingArea = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:self userInfo:nil];
+	[self addTrackingArea:_videoTrackingArea];
+}
+
+- (void)viewWillMoveToWindow:(NSWindow *)newWindow {
+	if (self.window != newWindow) {
+		[self stopVideoPreview];
+		[NSNotificationCenter.defaultCenter removeObserver:self name:NSWindowDidResignKeyNotification object:self.window];
+		[NSNotificationCenter.defaultCenter removeObserver:self name:NSViewBoundsDidChangeNotification object:self.enclosingScrollView.contentView];
+	}
+	[super viewWillMoveToWindow:newWindow];
+}
+
+- (void)viewDidMoveToWindow {
+	[super viewDidMoveToWindow];
+	if (!self.window) return;
+	[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(videoPreviewWindowDidResignKey:)
+												 name:NSWindowDidResignKeyNotification object:self.window];
+	NSClipView *clipView = self.enclosingScrollView.contentView;
+	if (clipView) {
+		clipView.postsBoundsChangedNotifications = YES;
+		[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(videoPreviewClipViewDidScroll:)
+													 name:NSViewBoundsDidChangeNotification object:clipView];
+	}
+}
+
+- (void)viewDidHide {
+	[super viewDidHide];
+	[self stopVideoPreview];
+}
+
+- (void)videoPreviewWindowDidResignKey:(NSNotification *)notification {
+	[self stopVideoPreview];
+}
+
+- (void)videoPreviewClipViewDidScroll:(NSNotification *)notification {
+	[self refreshVideoPreviewGeometry];
+}
+
+- (NSString *)videoPathForIndex:(NSUInteger)index {
+	NSString *filename = filenames[index];
+	if (![_videoCandidateFilename isEqualToString:filename]) {
+		_videoCandidateFilename = filename;
+		NSString *resolvedPath = ResolveAliasToPath(filename);
+		_videoCandidatePath = FileIsPreviewableVideo(resolvedPath) ? resolvedPath : nil;
+	}
+	return _videoCandidatePath;
+}
+
+- (BOOL)point:(NSPoint)point isInsideThumbnailAtIndex:(NSUInteger)index {
+	return index < numCells && NSPointInRect(point, self.visibleRect) &&
+		NSPointInRect(point, [self imageRectForIndex:index]);
+}
+
+- (void)updateVideoPreviewAtPoint:(NSPoint)point {
+	if (!self.window.keyWindow || self.hiddenOrHasHiddenAncestor || numCells == 0) {
+		[self stopVideoPreview];
+		return;
+	}
+	NSUInteger index = [self point2cellnum:point];
+	NSString *videoPath = index < numCells ? [self videoPathForIndex:index] : nil;
+	if (!videoPath || ![self point:point isInsideThumbnailAtIndex:index]) {
+		[self stopVideoPreview];
+		return;
+	}
+	if (_videoPreviewIndex == index && [_videoPreviewFilename isEqualToString:filenames[index]]) return;
+	[self playVideoPreviewAtIndex:index resolvedPath:videoPath fromFraction:DYVideoThumbnailStartFraction()];
+}
+
+- (void)mouseEntered:(NSEvent *)event {
+	[self updateVideoPreviewAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+}
+
+- (void)mouseMoved:(NSEvent *)event {
+	[self updateVideoPreviewAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+}
+
+- (void)mouseExited:(NSEvent *)event {
+	[self stopVideoPreview];
+}
+
+- (void)playVideoPreviewAtIndex:(NSUInteger)index resolvedPath:(NSString *)path fromFraction:(double)fraction {
+	if (_videoPreviewIndex == index && [_videoPreviewFilename isEqualToString:filenames[index]]) {
+		_videoPreviewFraction = fraction;
+		[self seekVideoPreview];
+		return;
+	}
+	[self stopVideoPreview];
+	_videoPreviewIndex = index;
+	_videoPreviewFilename = filenames[index];
+	_videoPreviewFraction = fraction;
+	NSURL *url = [NSURL fileURLWithPath:path isDirectory:NO];
+	AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:@{AVURLAssetPreferPreciseDurationAndTimingKey: @YES}];
+	AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:asset];
+	_videoPreviewPlayer = [AVPlayer playerWithPlayerItem:item];
+	_videoPreviewPlayer.muted = YES;
+	[item addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionInitial context:VideoPreviewItemStatusContext];
+}
+
+- (void)seekVideoPreview {
+	AVPlayer *player = _videoPreviewPlayer;
+	AVPlayerItem *item = player.currentItem;
+	if (item.status != AVPlayerItemStatusReadyToPlay) return;
+	CMTime position = DYVideoTimeAtFraction(item.duration, _videoPreviewFraction);
+	if (!CMTIME_IS_NUMERIC(position)) return;
+	NSUInteger generation = ++_videoPreviewSeekGeneration;
+	[player pause];
+	__weak typeof(self) weakSelf = self;
+	[player seekToTime:position toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
+		if (!finished) return;
+		dispatch_async(dispatch_get_main_queue(), ^{
+			DYWrappingMatrix *matrix = weakSelf;
+			if (matrix) [matrix playVideoPreviewAfterSeek:generation];
+		});
+	}];
+}
+
+- (void)playVideoPreviewAfterSeek:(NSUInteger)generation {
+	if (generation != _videoPreviewSeekGeneration || !_videoPreviewPlayer) return;
+	[self refreshVideoPreviewGeometry];
+	if (!_videoPreviewPlayer) return;
+	if (!_videoPreviewView) {
+		_videoPreviewView = [[DYThumbnailVideoView alloc] initWithFrame:[self imageRectForIndex:_videoPreviewIndex]];
+		_videoPreviewView.wantsLayer = YES;
+		_videoPreviewView.playerLayer.player = _videoPreviewPlayer;
+		[self addSubview:_videoPreviewView];
+	}
+	[_videoPreviewPlayer play];
+}
+
+- (void)stopVideoPreview {
+	if (!_videoPreviewPlayer) return;
+	++_videoPreviewSeekGeneration;
+	AVPlayerItem *item = _videoPreviewPlayer.currentItem;
+	[item removeObserver:self forKeyPath:@"status" context:VideoPreviewItemStatusContext];
+	[item cancelPendingSeeks];
+	[_videoPreviewPlayer pause];
+	_videoPreviewPlayer = nil;
+	_videoPreviewFilename = nil;
+	_videoPreviewView.playerLayer.player = nil;
+	[_videoPreviewView removeFromSuperview];
+	_videoPreviewView = nil;
+}
+
+- (void)refreshVideoPreviewGeometry {
+	if (!_videoPreviewPlayer) return;
+	NSPoint mouseLocation = [self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil];
+	if (_videoPreviewIndex >= numCells || ![_videoPreviewFilename isEqualToString:filenames[_videoPreviewIndex]] ||
+		![self point:mouseLocation isInsideThumbnailAtIndex:_videoPreviewIndex]) {
+		[self stopVideoPreview];
+	} else {
+		_videoPreviewView.frame = [self imageRectForIndex:_videoPreviewIndex];
+	}
+}
+
+- (void)resetVideoPreview {
+	if (!_videoPreviewPlayer) return;
+	[self stopVideoPreview];
+	[self updateVideoPreviewAtPoint:[self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil]];
+}
 
 #pragma mark display/drag stuff
 - (float)maxCellWidth {
@@ -407,6 +608,34 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
 }
 
 #pragma mark event stuff
+- (BOOL)handleVideoMouseDown:(NSEvent *)event atPoint:(NSPoint)point index:(NSUInteger)index {
+	BOOL doubleClick = event.clickCount == 2 && [delegate respondsToSelector:@selector(wrappingMatrixOpenVideoFile:)];
+	NSEventModifierFlags modifier = [NSUserDefaults.standardUserDefaults integerForKey:@"videoThumbnailScrubModifier"];
+	if (modifier != NSEventModifierFlagOption && modifier != NSEventModifierFlagShift)
+		modifier = NSEventModifierFlagCommand;
+	if ((!doubleClick && !(event.modifierFlags & modifier)) || ![self point:point isInsideThumbnailAtIndex:index]) return NO;
+
+	NSString *videoPath = [self videoPathForIndex:index];
+	if (!videoPath) return NO;
+	NSString *filename = filenames[index];
+	NSRect thumbnailRect = [self imageRectForIndex:index];
+	NSEvent *mouseUp = [self.window nextEventMatchingMask:NSEventMaskLeftMouseUp | NSEventMaskLeftMouseDragged];
+	NSPoint mouseUpPoint = [self convertPoint:mouseUp.locationInWindow fromView:nil];
+	if (mouseUp.type != NSEventTypeLeftMouseUp || ![self point:mouseUpPoint isInsideThumbnailAtIndex:index] ||
+		![filename isEqualToString:filenames[index]]) {
+		[self refreshVideoPreviewGeometry];
+		return YES;
+	}
+	if (doubleClick) {
+		[self stopVideoPreview];
+		[delegate wrappingMatrixOpenVideoFile:filename];
+	} else {
+		double fraction = (point.x - NSMinX(thumbnailRect)) / NSWidth(thumbnailRect);
+		[self playVideoPreviewAtIndex:index resolvedPath:videoPath fromFraction:fraction];
+	}
+	return YES;
+}
+
 - (void)mouseDown:(NSEvent *)theEvent {
 	[self.window makeFirstResponder:self];
 	if (numCells == 0) return;
@@ -421,6 +650,7 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
 
 	NSPoint mouseLoc = [self convertPoint:theEvent.locationInWindow fromView:nil];
 	NSUInteger mouseDownCellNum = [self point2cellnum:mouseLoc];
+	if ([self handleVideoMouseDown:theEvent atPoint:mouseLoc index:mouseDownCellNum]) return;
 	if (![selectedIndexes containsIndex:mouseDownCellNum] && !shiftKeyDown && !cmdKeyDown) {
 		[oldSelection removeAllIndexes];
 	}
@@ -445,6 +675,7 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
 			case NSEventTypeLeftMouseDown: // for the first iteration only
 			case NSEventTypeLeftMouseDragged:
 				mouseLoc = [self convertPoint:mouseLoc fromView:nil];
+				[self refreshVideoPreviewGeometry];
 				if (doDrag && theEvent.type == NSEventTypeLeftMouseDragged) {
 					doDrag = 2;
 					keepOn = NO;
@@ -499,6 +730,7 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
     }
 	[NSEvent stopPeriodicEvents];
 	if (doDrag == 2) {
+		[self stopVideoPreview];
 		NSMutableArray *draggingItems = [NSMutableArray arrayWithCapacity:selectedIndexes.count];
 		[selectedIndexes enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL * _Nonnull stop) {
 			NSString *path = filenames[idx];
@@ -563,6 +795,7 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
 		self.frame = myFrame;
 	}
 	[self calculateCellSizes];
+	[self refreshVideoPreviewGeometry];
 	NSSize mySize = myFrame.size;
 	NSUInteger numRows = numCells == 0 ? 0 : (numCells-1)/numCols + 1;
 	float h = MAX(floorf(numRows*area_h), [[self superview] frame].size.height);
@@ -872,25 +1105,31 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
 // call this when an image changes (filename is already set)
 - (void)updateImage:(NSImage *)theImage atIndex:(NSUInteger)i {
 	if (i >= numCells) return;
-	images[i] = theImage;
-	[self setNeedsDisplayInRect:[self cellnum2rect:i]];
+	if (![self setImage:theImage atIndex:i forFilename:filenames[i]] && theImage)
+		[self setNeedsDisplayInRect:[self cellnum2rect:i]];
 }
 
 #pragma mark lazy loading stuff
 // called in main thread. returns YES if theImage has been retained
 - (BOOL)setImage:(NSImage *)theImage atIndex:(NSUInteger)i forFilename:(NSString *)s {
 	[requestedFilenames removeObject:s];
-	if (i >= numCells) return NO;
-	if (![filenames[i] isEqualToString:s]) {
+	if (i >= numCells || ![filenames[i] isEqualToString:s]) {
 		i = [filenames indexOfObject:s];
 		if (i == NSNotFound) return NO;
 	}
-	if (images[i] != theImage) {
-		images[i] = theImage;
-		[self setNeedsDisplayInRect:[self cellnum2rect:i]];
-		return YES;
+	BOOL reload = theImage == nil;
+	if (reload) {
+		theImage = loadingImage;
+		if ([_videoCandidateFilename isEqualToString:s]) _videoCandidateFilename = nil;
 	}
-	return NO;
+	BOOL changed = images[i] != theImage;
+	if (changed) {
+		images[i] = theImage;
+		if (_videoPreviewIndex == i && theImage != loadingImage) [self refreshVideoPreviewGeometry];
+	}
+	if (changed || reload)
+		[self setNeedsDisplayInRect:[self cellnum2rect:i]];
+	return changed;
 }
 
 - (void)loadCurrentState:(DYMatrixState *)o {
@@ -925,6 +1164,9 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
 }
 
 - (void)removeAllImages {
+	[self stopVideoPreview];
+	_videoCandidateFilename = nil;
+	_videoCandidatePath = nil;
 	numCells = 0;
 	[images removeAllObjects];
 	[filenames removeAllObjects];
@@ -955,6 +1197,7 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
 	if (fromIdx == toIdx) return;
 	[images moveObjectAtIndex:fromIdx toIndex:toIdx];
 	[filenames moveObjectAtIndex:fromIdx toIndex:toIdx];
+	[self refreshVideoPreviewGeometry];
 	BOOL selected = [selectedIndexes containsIndex:fromIdx];
 	[selectedIndexes shiftIndexesStartingAtIndex:fromIdx+1 by:-1];
 	[selectedIndexes shiftIndexesStartingAtIndex:toIdx by:1];
@@ -969,12 +1212,16 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
 	} while (++fromIdx <= toIdx);
 }
 - (void)changeBase:(NSString *)basePath toPath:(NSString *)newBase {
+	[self stopVideoPreview];
+	_videoCandidateFilename = nil;
+	_videoCandidatePath = nil;
 	[filenames changeBase:basePath toPath:newBase];
 }
 
 
 #pragma mark more dragging stuff
 - (NSDragOperation)draggingEntered:(id <NSDraggingInfo>)sender {
+	[self stopVideoPreview];
     NSPasteboard *pboard;
     NSDragOperation sourceDragMask;
 	
@@ -1044,6 +1291,7 @@ static NSMenu *menuWithUnavailableSubmenu(void) {
 
 - (NSMenu *)menuForEvent:(NSEvent *)event
 {
+	[self stopVideoPreview];
     id appDelegate = NSApp.delegate;
     if (![appDelegate respondsToSelector:@selector(thumbnailContextMenu)]) return nil;
     if ([appDelegate thumbnailContextMenu] == nil) {

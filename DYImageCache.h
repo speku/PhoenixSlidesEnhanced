@@ -8,9 +8,15 @@
 //  Created by d on 2005.04.15.
 
 @import Cocoa;
+@import CoreMedia;
 #include "dcraw.h"
 
 NSString *FileSize2String(unsigned long long fileSize);
+
+extern NSString * const DYVideoThumbnailStartPercentKey;
+BOOL FileIsPreviewableVideo(NSString *path); // Expects a resolved path.
+double DYVideoThumbnailStartFraction(void);
+CMTime DYVideoTimeAtFraction(CMTime duration, double fraction);
 
 typedef NS_ENUM(unsigned char, DYImageQuality) {
 	DYImageQualityLow,  // faster "thumbnail"

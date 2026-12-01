@@ -36,6 +36,10 @@ static BOOL FilesContainJPEG(NSArray *paths) {
 	return NO;
 }
 
+static BOOL SlideshowIncludesPath(NSString *path) {
+	return !FileIsPreviewableVideo(ResolveAliasToPath(path));
+}
+
 #define TAB(x,y)	[[NSTextTab alloc] initWithType:x location:y]
 NSMutableAttributedString* Fileinfo2EXIFString(NSString *origPath, DYImageCache *cache, BOOL moreExif) {
 	NSString *path = ResolveAliasToPath(origPath);
@@ -143,6 +147,8 @@ NSMutableAttributedString* Fileinfo2EXIFString(NSString *origPath, DYImageCache 
 		@"startupOption": @0,
 		@"appearance": @0,
 		@"thumbCellWidth": @120.0f,
+		DYVideoThumbnailStartPercentKey: @10,
+		@"videoThumbnailScrubModifier": @(NSEventModifierFlagCommand),
 		@"getInfoVisible": @NO,
 		@"autoVersCheck": @YES,
 		@"jpegPreserveModDate": @NO,
@@ -200,6 +206,7 @@ NSMutableAttributedString* Fileinfo2EXIFString(NSString *origPath, DYImageCache 
 			}
 			CFRelease(t);
 		}
+		[filetypes addObject:@"mp4"];
 		_revealedDirectories = [[NSMutableSet alloc] initWithObjects:[NSURL fileURLWithPath:(@"~/Desktop/").stringByResolvingSymlinksInPath isDirectory:YES], nil];
 		fileextensions = [filetypes.allObjects sortedArrayUsingSelector:@selector(caseInsensitiveCompare:)];
 		creeveyWindows = [[NSMutableArray alloc] initWithCapacity:5];
@@ -271,23 +278,34 @@ NSMutableAttributedString* Fileinfo2EXIFString(NSString *origPath, DYImageCache 
 }
 
 - (void)startSlideshowFullscreen:(BOOL)flag withFiles:(nullable NSArray *)files {
-	slidesWindow.fullscreenMode = flag;
 	BOOL wantsUpdates;
-	NSUInteger startIdx = NSNotFound;
+	NSString *startFile;
 	if (files) {
 		if ((wantsUpdates = files.count <= 1)) {
-			if (files.count == 1) startIdx = [frontWindow indexOfFilename:files[0]];
+			startFile = files.firstObject;
+			if (startFile && !SlideshowIncludesPath(startFile)) return;
 			files = frontWindow.displayedFilenames;
 		}
 	} else {
 		NSIndexSet *s = frontWindow.selectedIndexes;
 		if ((wantsUpdates = s.count <= 1)) {
 			files = frontWindow.displayedFilenames;
-			if (s.count == 1) startIdx = s.firstIndex;
+			if (s.count == 1 && s.firstIndex < files.count) startFile = files[s.firstIndex];
 		} else {
 			files = frontWindow.currentSelection;
 		}
 	}
+	NSMutableArray *slideshowFiles = [NSMutableArray arrayWithCapacity:files.count];
+	for (NSString *path in files) {
+		if (SlideshowIncludesPath(path)) [slideshowFiles addObject:path];
+	}
+	files = slideshowFiles;
+	if (files.count == 0) {
+		NSBeep();
+		return;
+	}
+	NSUInteger startIdx = startFile ? [files indexOfObject:startFile] : NSNotFound;
+	slidesWindow.fullscreenMode = flag;
 	if (wantsUpdates) {
 		[slidesWindow setFilenames:files basePath:frontWindow.path wantsSubfolders:frontWindow.wantsSubfolders comparator:frontWindow.comparator sortOrder:frontWindow.sortOrder];
 	} else {
@@ -1021,7 +1039,7 @@ enum {
 		case SET_DESKTOP:
 			return slidesWindow.isMainWindow
 				? (slidesWindow.currentFile != nil)
-				: numSelected == 1;
+				: numSelected == 1 && SlideshowIncludesPath(frontWindow.currentSelection.firstObject);
 		case AUTO_ROTATE:
 			return YES;
 		case GET_INFO:
@@ -1385,11 +1403,11 @@ static void SendAction(NSMenuItem *sender) {
 	if (creeveyWindows.count && exifWasVisible)
 		[exifTextView.window orderFront:nil];
 	if (creeveyWindows.count && frontWindow.currentSelection.count <= 1) {
-		NSArray *a = frontWindow.displayedFilenames;
-		NSUInteger i = slidesWindow.currentIndex;
-		if (i < a.count
-			&& [a[i] isEqualToString:slidesWindow.currentFile])
-			[frontWindow selectIndex:i];
+		NSString *currentFile = slidesWindow.currentFile;
+		if (currentFile) {
+			NSUInteger i = [frontWindow indexOfFilename:currentFile];
+			if (i != NSNotFound) [frontWindow selectIndex:i];
+		}
 	}
 }
 - (void)windowDidChangeBackingProperties:(NSNotification *)notification {
@@ -1427,14 +1445,23 @@ NSDirectoryEnumerator *CreeveyEnumerator(NSString *path, BOOL recurseSubfolders)
 	return NO;
 }
 
-- (BOOL)shouldShowFile:(NSURL *)url {
+- (BOOL)shouldShowFile:(NSURL *)url includingVideos:(BOOL)includingVideos {
 	NSNumber * __autoreleasing val;
 	if (IS_URL_HIDDEN) return NO;
 	url = ResolveAliasURL(url);
 	NSString *path = url.path;
+	if (!includingVideos && FileIsPreviewableVideo(path)) return NO;
 	NSString *pathExtension = url.pathExtension.lowercaseString;
 	if (pathExtension.length == 0) return [fileostypes containsObject:NSHFSTypeOfFile(path)];
 	return [filetypes containsObject:pathExtension] || ([fileostypes containsObject:NSHFSTypeOfFile(path)] && ![disabledFiletypes containsObject:pathExtension]);
+}
+
+- (BOOL)shouldShowFile:(NSURL *)url {
+	return [self shouldShowFile:url includingVideos:YES];
+}
+
+- (BOOL)shouldShowFileInSlideshow:(NSURL *)url {
+	return [self shouldShowFile:url includingVideos:NO];
 }
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
@@ -1452,6 +1479,7 @@ NSDirectoryEnumerator *CreeveyEnumerator(NSString *path, BOOL recurseSubfolders)
 				filetypeDescriptions[ext] = s ? [s stringByAppendingFormat:@" / %@", description] : description;
 			}
 		}
+		filetypeDescriptions[@"mp4"] = UTTypeMPEG4Movie.localizedDescription;
 	}
 	if ([tableColumn.identifier isEqualToString:@"enabled"]) return @([filetypes containsObject:fileextensions[row]]);
 	if ([tableColumn.identifier isEqualToString:@"description"]) return filetypeDescriptions[fileextensions[row]];

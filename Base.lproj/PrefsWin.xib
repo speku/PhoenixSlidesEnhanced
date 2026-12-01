@@ -18,24 +18,24 @@
         <window title="Preferences" allowsToolTipsWhenApplicationIsInactive="NO" autorecalculatesKeyViewLoop="NO" releasedWhenClosed="NO" visibleAtLaunch="NO" animationBehavior="default" id="394" userLabel="Prefs Panel" customClass="NSPanel">
             <windowStyleMask key="styleMask" titled="YES" closable="YES"/>
             <windowPositionMask key="initialPositionMask" leftStrut="YES" rightStrut="YES" topStrut="YES" bottomStrut="YES"/>
-            <rect key="contentRect" x="121" y="439" width="493" height="576"/>
+            <rect key="contentRect" x="121" y="439" width="493" height="636"/>
             <rect key="screenRect" x="0.0" y="0.0" width="2560" height="1410"/>
             <value key="minSize" type="size" width="213" height="107"/>
             <view key="contentView" id="395">
-                <rect key="frame" x="0.0" y="0.0" width="493" height="576"/>
+                <rect key="frame" x="0.0" y="0.0" width="493" height="636"/>
                 <autoresizingMask key="autoresizingMask"/>
                 <subviews>
                     <tabView drawsBackground="NO" translatesAutoresizingMaskIntoConstraints="NO" id="587">
-                        <rect key="frame" x="-7" y="-10" width="507" height="592"/>
+                        <rect key="frame" x="-7" y="-10" width="507" height="652"/>
                         <font key="font" metaFont="system"/>
                         <tabViewItems>
                             <tabViewItem label="General" identifier="general" id="588">
                                 <view key="view" id="590">
-                                    <rect key="frame" x="10" y="33" width="487" height="546"/>
+                                    <rect key="frame" x="10" y="33" width="487" height="606"/>
                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                     <subviews>
                                         <textField focusRingType="none" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="398">
-                                            <rect key="frame" x="18" y="510" width="184" height="16"/>
+                                            <rect key="frame" x="18" y="570" width="184" height="16"/>
                                             <textFieldCell key="cell" lineBreakMode="truncatingTail" sendsActionOnEndEditing="YES" alignment="left" title="When opening a new window:" id="815">
                                                 <font key="font" metaFont="system"/>
                                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
@@ -43,7 +43,7 @@
                                             </textFieldCell>
                                         </textField>
                                         <matrix verticalHuggingPriority="750" allowsEmptySelection="NO" autosizesCells="NO" translatesAutoresizingMaskIntoConstraints="NO" id="401">
-                                            <rect key="frame" x="20" y="464" width="360" height="38"/>
+                                            <rect key="frame" x="20" y="524" width="360" height="38"/>
                                             <constraints>
                                                 <constraint firstAttribute="width" relation="greaterThanOrEqual" constant="360" id="po2-PC-OOd"/>
                                             </constraints>
@@ -72,7 +72,7 @@
                                             </connections>
                                         </matrix>
                                         <textField focusRingType="none" horizontalHuggingPriority="249" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="402">
-                                            <rect key="frame" x="18" y="440" width="362" height="16"/>
+                                            <rect key="frame" x="18" y="500" width="362" height="16"/>
                                             <constraints>
                                                 <constraint firstAttribute="width" relation="greaterThanOrEqual" constant="256" id="Oub-z2-a83"/>
                                             </constraints>
@@ -86,21 +86,21 @@
                                             </connections>
                                         </textField>
                                         <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="403">
-                                            <rect key="frame" x="386" y="436" width="81" height="24"/>
+                                            <rect key="frame" x="386" y="496" width="81" height="24"/>
                                             <buttonCell key="cell" type="push" title="Choose…" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="817">
                                                 <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                                 <font key="font" metaFont="system"/>
                                             </buttonCell>
                                             <connections>
                                                 <action selector="chooseStartupDir:" target="-2" id="AWi-f0-M68"/>
-                                                <outlet property="nextKeyView" destination="401" id="410"/>
+                                                <outlet property="nextKeyView" destination="VST-pc-Ctl" id="410"/>
                                             </connections>
                                         </button>
                                         <box verticalHuggingPriority="750" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="UXQ-Yc-jz9">
-                                            <rect key="frame" x="20" y="429" width="447" height="5"/>
+                                            <rect key="frame" x="20" y="489" width="447" height="5"/>
                                         </box>
                                         <textField focusRingType="none" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="4Bj-yv-gIT">
-                                            <rect key="frame" x="18" y="407" width="73" height="16"/>
+                                            <rect key="frame" x="18" y="467" width="73" height="16"/>
                                             <textFieldCell key="cell" lineBreakMode="truncatingTail" sendsActionOnEndEditing="YES" alignment="left" title="On startup:" id="aJb-t8-xXx">
                                                 <font key="font" metaFont="system"/>
                                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
@@ -108,7 +108,7 @@
                                             </textFieldCell>
                                         </textField>
                                         <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="2rn-Xo-dYj">
-                                            <rect key="frame" x="20" y="383" width="281" height="16"/>
+                                            <rect key="frame" x="20" y="443" width="281" height="16"/>
                                             <buttonCell key="cell" type="check" title="Start slideshow with chosen folder (above)" bezelStyle="regularSquare" imagePosition="left" state="on" inset="2" id="DcG-8b-QtX">
                                                 <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                                 <font key="font" metaFont="system"/>
@@ -118,7 +118,7 @@
                                             </connections>
                                         </button>
                                         <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="NPd-Gu-YZK">
-                                            <rect key="frame" x="41" y="361" width="188" height="16"/>
+                                            <rect key="frame" x="41" y="421" width="188" height="16"/>
                                             <buttonCell key="cell" type="check" title="Begin Slideshow In Window" bezelStyle="regularSquare" imagePosition="left" inset="2" id="VEe-zg-ZMw">
                                                 <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                                 <font key="font" metaFont="system"/>
@@ -129,7 +129,7 @@
                                             </connections>
                                         </button>
                                         <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="vJq-9X-o03">
-                                            <rect key="frame" x="41" y="339" width="88" height="16"/>
+                                            <rect key="frame" x="41" y="399" width="88" height="16"/>
                                             <buttonCell key="cell" type="check" title="Subfolders" bezelStyle="regularSquare" imagePosition="left" state="on" inset="2" id="RtC-wk-sYi">
                                                 <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                                 <font key="font" metaFont="system"/>
@@ -140,7 +140,7 @@
                                             </connections>
                                         </button>
                                         <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="JE2-gK-vCp">
-                                            <rect key="frame" x="41" y="317" width="178" height="16"/>
+                                            <rect key="frame" x="41" y="377" width="178" height="16"/>
                                             <buttonCell key="cell" type="check" title="Don't open a new window" bezelStyle="regularSquare" imagePosition="left" inset="2" id="cNL-8k-M36">
                                                 <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                                 <font key="font" metaFont="system"/>
@@ -151,10 +151,10 @@
                                             </connections>
                                         </button>
                                         <box verticalHuggingPriority="750" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="2h1-GG-IOs">
-                                            <rect key="frame" x="20" y="306" width="447" height="5"/>
+                                            <rect key="frame" x="20" y="366" width="447" height="5"/>
                                         </box>
                                         <textField focusRingType="none" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="xKo-Ye-awl">
-                                            <rect key="frame" x="18" y="284" width="81" height="16"/>
+                                            <rect key="frame" x="18" y="344" width="81" height="16"/>
                                             <textFieldCell key="cell" sendsActionOnEndEditing="YES" title="Appearance:" id="vye-WA-c3L">
                                                 <font key="font" metaFont="system"/>
                                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
@@ -162,7 +162,7 @@
                                             </textFieldCell>
                                         </textField>
                                         <popUpButton verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="xMi-Ox-Qfm">
-                                            <rect key="frame" x="105" y="280" width="93" height="24"/>
+                                            <rect key="frame" x="105" y="340" width="93" height="24"/>
                                             <popUpButtonCell key="cell" type="push" title="System" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" state="on" borderStyle="borderAndBezel" imageScaling="proportionallyDown" inset="2" selectedItem="5Dx-I5-QNw" id="4me-5O-EDq">
                                                 <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
                                                 <font key="font" metaFont="message"/>
@@ -179,7 +179,7 @@
                                             </connections>
                                         </popUpButton>
                                         <colorWell translatesAutoresizingMaskIntoConstraints="NO" id="697">
-                                            <rect key="frame" x="20" y="246" width="42" height="29"/>
+                                            <rect key="frame" x="20" y="306" width="42" height="29"/>
                                             <constraints>
                                                 <constraint firstAttribute="height" constant="29" id="oZ2-BB-t9z"/>
                                                 <constraint firstAttribute="width" constant="42" id="wev-Lw-ch7"/>
@@ -194,7 +194,7 @@
                                             </connections>
                                         </colorWell>
                                         <textField focusRingType="none" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="686">
-                                            <rect key="frame" x="68" y="253" width="180" height="16"/>
+                                            <rect key="frame" x="68" y="313" width="180" height="16"/>
                                             <textFieldCell key="cell" sendsActionOnEndEditing="YES" title="Thumbnail Background Color" id="821">
                                                 <font key="font" metaFont="system"/>
                                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
@@ -202,7 +202,7 @@
                                             </textFieldCell>
                                         </textField>
                                         <popUpButton verticalHuggingPriority="750" verticalCompressionResistancePriority="1000" translatesAutoresizingMaskIntoConstraints="NO" id="730">
-                                            <rect key="frame" x="20" y="212" width="72" height="24"/>
+                                            <rect key="frame" x="20" y="272" width="72" height="24"/>
                                             <popUpButtonCell key="cell" type="push" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" borderStyle="borderAndBezel" imageScaling="proportionallyDown" inset="2" id="823">
                                                 <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
                                                 <font key="font" metaFont="message"/>
@@ -223,8 +223,58 @@
                                             </connections>
                                         </popUpButton>
                                         <textField focusRingType="none" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="736">
-                                            <rect key="frame" x="98" y="216" width="169" height="16"/>
+                                            <rect key="frame" x="98" y="276" width="169" height="16"/>
                                             <textFieldCell key="cell" sendsActionOnEndEditing="YES" title="Maximum Thumbnail Width" id="824">
+                                                <font key="font" metaFont="system"/>
+                                                <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                                <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                                            </textFieldCell>
+                                        </textField>
+                                        <textField verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="VST-pc-Ctl">
+                                            <rect key="frame" x="20" y="242" width="64" height="24"/>
+                                            <constraints>
+                                                <constraint firstAttribute="width" constant="64" id="VST-pc-Wid"/>
+                                            </constraints>
+                                            <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" borderStyle="bezel" alignment="center" drawsBackground="YES" id="VST-pc-Cel">
+                                                <font key="font" metaFont="system"/>
+                                                <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                                <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                            </textFieldCell>
+                                            <connections>
+                                                <binding destination="551" name="value" keyPath="values.videoThumbnailStartPercent" id="VST-pc-Bnd"/>
+                                                <outlet property="formatter" destination="VST-pc-Fmt" id="VST-pc-Out"/>
+                                                <outlet property="nextKeyView" destination="VSM-pu-Ctl" id="VST-pc-Key"/>
+                                            </connections>
+                                        </textField>
+                                        <textField focusRingType="none" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="VST-lb-Ctl">
+                                            <rect key="frame" x="90" y="246" width="232" height="16"/>
+                                            <textFieldCell key="cell" title="Video thumbnail start (% of duration)" id="VST-lb-Cel">
+                                                <font key="font" metaFont="system"/>
+                                                <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                                <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                                            </textFieldCell>
+                                        </textField>
+                                        <popUpButton verticalHuggingPriority="750" verticalCompressionResistancePriority="1000" translatesAutoresizingMaskIntoConstraints="NO" id="VSM-pu-Ctl">
+                                            <rect key="frame" x="20" y="212" width="111" height="24"/>
+                                            <popUpButtonCell key="cell" type="push" title="Command ⌘" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" state="on" borderStyle="borderAndBezel" imageScaling="proportionallyDown" inset="2" selectedItem="VSM-it-Cmd" id="VSM-pu-Cel">
+                                                <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
+                                                <font key="font" metaFont="message"/>
+                                                <menu key="menu" id="VSM-pu-Mnu">
+                                                    <items>
+                                                        <menuItem title="Command ⌘" tag="1048576" state="on" id="VSM-it-Cmd"/>
+                                                        <menuItem title="Option ⌥" tag="524288" id="VSM-it-Opt"/>
+                                                        <menuItem title="Shift ⇧" tag="131072" id="VSM-it-Shf"/>
+                                                    </items>
+                                                </menu>
+                                            </popUpButtonCell>
+                                            <connections>
+                                                <binding destination="551" name="selectedTag" keyPath="values.videoThumbnailScrubModifier" id="VSM-pu-Bnd"/>
+                                                <outlet property="nextKeyView" destination="401" id="VSM-pu-Key"/>
+                                            </connections>
+                                        </popUpButton>
+                                        <textField focusRingType="none" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="VSM-lb-Ctl">
+                                            <rect key="frame" x="137" y="216" width="119" height="16"/>
+                                            <textFieldCell key="cell" title="Video seek modifier" id="VSM-lb-Cel">
                                                 <font key="font" metaFont="system"/>
                                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
                                                 <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
@@ -364,7 +414,17 @@
                                         <constraint firstItem="iIx-FX-aH5" firstAttribute="top" secondItem="575" secondAttribute="bottom" constant="8" symbolic="YES" id="UjG-bE-H3w"/>
                                         <constraint firstItem="4Bj-yv-gIT" firstAttribute="top" secondItem="UXQ-Yc-jz9" secondAttribute="bottom" constant="8" symbolic="YES" id="Vxu-Zu-xWJ"/>
                                         <constraint firstItem="NPd-Gu-YZK" firstAttribute="top" secondItem="2rn-Xo-dYj" secondAttribute="bottom" constant="6" symbolic="YES" id="XYg-Wg-Ofa"/>
-                                        <constraint firstItem="575" firstAttribute="top" secondItem="730" secondAttribute="bottom" constant="8" symbolic="YES" id="Xk1-je-oYv"/>
+                                        <constraint firstItem="575" firstAttribute="top" secondItem="VSM-pu-Ctl" secondAttribute="bottom" constant="8" symbolic="YES" id="Xk1-je-oYv"/>
+                                        <constraint firstItem="VST-pc-Ctl" firstAttribute="top" secondItem="730" secondAttribute="bottom" constant="6" symbolic="YES" id="VST-pc-Top"/>
+                                        <constraint firstItem="VST-pc-Ctl" firstAttribute="leading" secondItem="730" secondAttribute="leading" id="VST-pc-Led"/>
+                                        <constraint firstItem="VST-lb-Ctl" firstAttribute="leading" secondItem="VST-pc-Ctl" secondAttribute="trailing" constant="8" symbolic="YES" id="VST-lb-Led"/>
+                                        <constraint firstItem="VST-lb-Ctl" firstAttribute="baseline" secondItem="VST-pc-Ctl" secondAttribute="baseline" id="VST-lb-Bas"/>
+                                        <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="VST-lb-Ctl" secondAttribute="trailing" constant="20" symbolic="YES" id="VST-lb-Tra"/>
+                                        <constraint firstItem="VSM-pu-Ctl" firstAttribute="top" secondItem="VST-pc-Ctl" secondAttribute="bottom" constant="6" symbolic="YES" id="VSM-pu-Top"/>
+                                        <constraint firstItem="VSM-pu-Ctl" firstAttribute="leading" secondItem="730" secondAttribute="leading" id="VSM-pu-Led"/>
+                                        <constraint firstItem="VSM-lb-Ctl" firstAttribute="leading" secondItem="VSM-pu-Ctl" secondAttribute="trailing" constant="8" symbolic="YES" id="VSM-lb-Led"/>
+                                        <constraint firstItem="VSM-lb-Ctl" firstAttribute="baseline" secondItem="VSM-pu-Ctl" secondAttribute="baseline" id="VSM-lb-Bas"/>
+                                        <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="VSM-lb-Ctl" secondAttribute="trailing" constant="20" symbolic="YES" id="VSM-lb-Tra"/>
                                         <constraint firstItem="Ruu-Fp-oEm" firstAttribute="leading" secondItem="590" secondAttribute="leading" constant="20" symbolic="YES" id="ZSS-Dj-5yK"/>
                                         <constraint firstItem="398" firstAttribute="leading" secondItem="574" secondAttribute="leading" id="ZcD-yz-swb"/>
                                         <constraint firstItem="2h1-GG-IOs" firstAttribute="top" secondItem="JE2-gK-vCp" secondAttribute="bottom" constant="8" symbolic="YES" id="Zjt-48-7W9"/>
@@ -800,6 +860,10 @@
         </customObject>
         <numberFormatter formatterBehavior="custom10_4" numberStyle="decimal" usesGroupingSeparator="NO" formatWidth="-1" minimumIntegerDigits="1" maximumIntegerDigits="2000000000" maximumFractionDigits="1" id="wFI-U8-7yA">
             <real key="minimum" value="0.099999999000000006"/>
+        </numberFormatter>
+        <numberFormatter formatterBehavior="custom10_4" numberStyle="decimal" usesGroupingSeparator="NO" formatWidth="-1" minimumIntegerDigits="1" maximumIntegerDigits="3" maximumFractionDigits="1" id="VST-pc-Fmt">
+            <real key="minimum" value="0.0"/>
+            <real key="maximum" value="100"/>
         </numberFormatter>
     </objects>
 </document>

@@ -19,6 +19,8 @@
 #include <sys/attr.h>
 #import "DYExiftags.h"
 
+static NSString * const VideoThumbnailStartPreferencePath = @"values.videoThumbnailStartPercent";
+
 @implementation NSString (DateModifiedCompare)
 
 /* Using file attributes to sort file paths and then rely on the sort order staying the same
@@ -244,16 +246,22 @@ typedef struct {
 	imgMatrix.loadingImage = _loadingImage;
 	[NSThread detachNewThreadSelector:@selector(thumbLoader:) toTarget:self withObject:nil];
 	[NSUserDefaultsController.sharedUserDefaultsController addObserver:self forKeyPath:@"values.DYWrappingMatrixMaxCellWidth" options:0 context:NULL];
+	[NSUserDefaultsController.sharedUserDefaultsController addObserver:self forKeyPath:VideoThumbnailStartPreferencePath options:0 context:NULL];
 }
 
 - (void)dealloc {
 	[NSUserDefaultsController.sharedUserDefaultsController removeObserver:self forKeyPath:@"values.DYWrappingMatrixMaxCellWidth"];
+	[NSUserDefaultsController.sharedUserDefaultsController removeObserver:self forKeyPath:VideoThumbnailStartPreferencePath];
 }
 
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)c context:(void *)context
 {
 	if ([keyPath isEqualToString:@"values.DYWrappingMatrixMaxCellWidth"]) {
 		_maxCellWidth = [NSUserDefaults.standardUserDefaults integerForKey:@"DYWrappingMatrixMaxCellWidth"];
+	} else if ([keyPath isEqualToString:VideoThumbnailStartPreferencePath]) {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[self refreshVideoThumbnails];
+		});
 	}
 }
 
@@ -511,6 +519,12 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 	}
 	[_accessedLock unlock];
 
+	if (FileIsPreviewableVideo(theFile)) {
+		// Leave video decoding to the thumbnail loader.
+		[imgMatrix setImage:nil atIndex:[imgMatrix.filenames indexOfObject:s] forFilename:s];
+		return;
+	}
+
 	BOOL addedToCache = NO;
 	NSImage *thumb = [thumbsCache imageForKeyInvalidatingCacheIfNecessary:theFile];
 	if (thumb) {
@@ -621,6 +635,36 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 	[imageCacheQueue removeAllObjects];
 	[secondaryImageCacheQueue removeAllObjects];
 	[imageCacheQueueLock unlockWithCondition:0];
+}
+
+- (void)refreshVideoThumbnails {
+	if (!imageCacheQueueRunning) return;
+	[imgMatrix resetVideoPreview];
+	NSArray<NSString *> *paths = [imgMatrix.filenames copy];
+	double startFraction = DYVideoThumbnailStartFraction();
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+		// Resolving aliases can require disk access. Keep it off the main thread.
+		NSMutableDictionary<NSString *, NSString *> *videos = [NSMutableDictionary dictionary];
+		for (NSString *path in paths) {
+			NSString *resolvedPath = ResolveAliasToPath(path);
+			if (FileIsPreviewableVideo(resolvedPath)) videos[path] = resolvedPath;
+		}
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (!imageCacheQueueRunning || DYVideoThumbnailStartFraction() != startFraction) return;
+			DYImageCache *thumbsCache = appDelegate.thumbsCache;
+			[imgMatrix.filenames enumerateObjectsUsingBlock:^(NSString *path, NSUInteger idx, BOOL *stop) {
+				NSString *resolvedPath = videos[path];
+				if (!resolvedPath) return;
+				[_accessedLock lock];
+				if ([_accessedFiles containsObject:path]) {
+					[thumbsCache endAccess:resolvedPath];
+					[_accessedFiles removeObject:path];
+				}
+				[_accessedLock unlock];
+				[imgMatrix updateImage:nil atIndex:idx];
+			}];
+		});
+	});
 }
 
 - (void)removeAllPathsFromAccessedFilesArray {
@@ -750,11 +794,17 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 				}
 				NSString *origPath = displayedFilenames[i];
 				NSString *resolvedPath = ResolveAliasToPath(origPath);
+				BOOL isVideo = FileIsPreviewableVideo(resolvedPath);
+				double startFraction = isVideo ? DYVideoThumbnailStartFraction() : 0;
 				NSImage *cachedImage = [thumbsCache imageForKeyInvalidatingCacheIfNecessary:resolvedPath];
 				// what happens if another window happens to invalidate a thumb that we started "access" to?
 				// Actually it won't matter if we make too many calls to endAccess:, worst case is we'll have to recache it at some point.
 				dispatch_async(dispatch_get_main_queue(), ^{
-					[imgMatrix addImage:cachedImage withFilename:origPath];
+					if (isVideo && DYVideoThumbnailStartFraction() != startFraction) {
+						[imgMatrix addImage:nil withFilename:origPath];
+					} else {
+						[imgMatrix addImage:cachedImage withFilename:origPath];
+					}
 				});
 				if (cachedImage != nil) {
 					[thumbsCache beginAccess:resolvedPath];
@@ -986,6 +1036,11 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 }
 
 #pragma mark wrapping matrix methods
+- (void)wrappingMatrixOpenVideoFile:(NSString *)filename {
+	NSString *path = ResolveAliasToPath(filename);
+	[NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:path isDirectory:NO]];
+}
+
 - (void)wrappingMatrixSelectionDidChange:(NSIndexSet *)selectedIndexes {
 	NSString *s;
 	NSUInteger count = selectedIndexes.count;
@@ -997,6 +1052,7 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 		if (count == 1) {
 			NSString *path = imgMatrix.firstSelectedFilename;
 			NSString *theFile = ResolveAliasToPath(path);
+			BOOL isVideo = FileIsPreviewableVideo(theFile);
 			info = [thumbsCache infoForKey:theFile];
 			NSSize pixelSize;
 			off_t fileSize;
@@ -1009,7 +1065,9 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 					fileSize = buf.st_size;
 				else
 					fileSize = 0;
-				if (IsNotCGImage(theFile.pathExtension.lowercaseString)) {
+				if (isVideo) {
+					pixelSize = NSZeroSize;
+				} else if (IsNotCGImage(theFile.pathExtension.lowercaseString)) {
 					NSImage *img = [[NSImage alloc] initByReferencingFile:theFile];
 					pixelSize = img ? img.size : NSZeroSize;
 				} else {
@@ -1030,8 +1088,12 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 			}
 			NSUInteger idx = [dirBrowserDelegate path].length+1;
 			NSString *fileName = idx > path.length ? path : [path substringFromIndex:idx];
-			s = [fileName stringByAppendingFormat:@" %dx%d (%@)",
-				 (int)pixelSize.width, (int)pixelSize.height, FileSize2String(fileSize)];
+			if (isVideo && NSEqualSizes(pixelSize, NSZeroSize)) {
+				s = [fileName stringByAppendingFormat:@" (%@)", FileSize2String(fileSize)];
+			} else {
+				s = [fileName stringByAppendingFormat:@" %dx%d (%@)",
+					 (int)pixelSize.width, (int)pixelSize.height, FileSize2String(fileSize)];
+			}
 		} else {
 			unsigned long long totalSize = 0;
 			for (NSString *path in imgMatrix.selectedFilenames) {
@@ -1158,7 +1220,9 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 			[imageCacheQueueLock unlockWithCondition:workToDo ? 1 : 0]; // keep the condition as 1 (more work needs to be done) if there's still stuff in the array
 			
 			NSString *origPath = d->path, *theFile = ResolveAliasToPath(origPath);
-			NSImage *thumb = [thumbsCache imageForKey:theFile];
+			BOOL isVideo = FileIsPreviewableVideo(theFile);
+			double startFraction = isVideo ? DYVideoThumbnailStartFraction() : 0;
+			NSImage *thumb = isVideo ? [thumbsCache imageForKeyInvalidatingCacheIfNecessary:theFile] : [thumbsCache imageForKey:theFile];
 			BOOL addedToCache = NO;
 			if (thumb) {
 				[thumbsCache beginAccess:theFile];
@@ -1185,13 +1249,23 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 			if (!thumb)
 				thumb = _brokenDoc;
 			dispatch_async(dispatch_get_main_queue(), ^{
+				if (isVideo && DYVideoThumbnailStartFraction() != startFraction) {
+					[imgMatrix setImage:nil atIndex:d->idx forFilename:origPath];
+					if (addedToCache) [thumbsCache endAccess:theFile];
+					return;
+				}
 				if ([imgMatrix setImage:thumb atIndex:d->idx forFilename:origPath]) {
 					if (addedToCache) {
 						[_accessedLock lock];
 						[_accessedFiles addObject:origPath];
 						[_accessedLock unlock];
-						if (exifWindowNeedsUpdate && self.window.isMainWindow && [imgMatrix.firstSelectedFilename isEqualToString:origPath]) {
-							[self updateExifInfo];
+						NSIndexSet *selection = imgMatrix.selectedIndexes;
+						if (selection.count && [imgMatrix.firstSelectedFilename isEqualToString:origPath]) {
+							if (isVideo && selection.count == 1) {
+								[self wrappingMatrixSelectionDidChange:selection];
+							} else if (exifWindowNeedsUpdate && self.window.isMainWindow) {
+								[self updateExifInfo];
+							}
 						}
 					}
 				} else if (addedToCache) {

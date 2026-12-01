@@ -458,6 +458,11 @@ static NSSize BoundingSizeForScreen(NSScreen *screen) {
 	BOOL needUpdate = NO;
 	BOOL sortByModTime = _sortType == 2, sortBySize = _sortType == 6;
 	for (NSString *s in files) {
+		if (FileIsPreviewableVideo(ResolveAliasToPath(s))) {
+			[self removeImageForFile:s];
+			if (currentIndex == NSNotFound) return;
+			continue;
+		}
 		if (!sortByModTime && !sortBySize && [self.currentFile isEqualToString:s]) {
 			[self redisplayImage];
 			continue;
@@ -1345,6 +1350,7 @@ scheduledTimerWithTimeInterval:timerIntvl
 	BOOL subFolders = _fileWatcher.wantsSubfolders;
 	BOOL needUpdate = NO;
 	for (NSString *s in a) {
+		if (FileIsPreviewableVideo(ResolveAliasToPath(s))) continue;
 		if (subFolders ? [s hasPrefix:basePath] : [s.stringByDeletingLastPathComponent isEqualToString:path]) {
 			NSUInteger idx = [filenames insertObject:s usingComparator:_comparator atIndex:filenames.count];
 			if (!randomMode && idx <= currentIndex) {
@@ -1499,7 +1505,7 @@ scheduledTimerWithTimeInterval:timerIntvl
 				@autoreleasepool {
 					if ([appDelegate handledDirectory:url subfolders:recurseSubfolders e:e])
 						continue;
-					if ([appDelegate shouldShowFile:url]) {
+					if ([appDelegate shouldShowFileInSlideshow:url]) {
 						[files addObject:url.path];
 						if ((++i & 127) == 0) [self updateStatusOnMainThread:^NSString *{ return [NSString stringWithFormat:@"%@ (%lu)", loadingMsg, i]; }];
 					}
@@ -1510,7 +1516,7 @@ scheduledTimerWithTimeInterval:timerIntvl
 		} else {
 			if (!path) path = [selectedFiles[0] stringByDeletingLastPathComponent];
 			for (NSString *aPath in selectedFiles) {
-				if ([appDelegate shouldShowFile:[NSURL fileURLWithPath:aPath]])
+				if ([appDelegate shouldShowFileInSlideshow:[NSURL fileURLWithPath:aPath]])
 					[files addObject:aPath];
 				path = [path commonPrefixWithString:aPath options:0];
 			}
