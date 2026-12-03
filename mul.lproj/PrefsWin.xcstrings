@@ -1747,6 +1747,48 @@
         }
       }
     },
+    "VSM-pu-Ctl.ibShadowedToolTip" : {
+      "comment" : "Class = \"NSPopUpButton\"; ibShadowedToolTip = \"Hold this key and move across a video thumbnail to seek. You can also drag with the left mouse button.\"; ObjectID = \"VSM-pu-Ctl\";",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Halte diese Taste gedrückt und bewege den Zeiger über eine Videominiatur, um die Wiedergabeposition zu ändern. Du kannst auch mit gedrückter linker Maustaste ziehen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hold this key and move across a video thumbnail to seek. You can also drag with the left mouse button."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantén pulsada esta tecla y mueve el puntero sobre una miniatura de vídeo para cambiar la posición de reproducción. También puedes arrastrar con el botón izquierdo del ratón."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maintenez cette touche enfoncée et déplacez le pointeur sur une vignette vidéo pour changer la position de lecture. Vous pouvez aussi faire glisser le pointeur avec le bouton gauche de la souris enfoncé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tieni premuto questo tasto e sposta il puntatore sulla miniatura di un video per cambiare la posizione di riproduzione. Puoi anche trascinare con il pulsante sinistro del mouse."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按住此鍵並在影片縮圖上移動指標，即可跳轉播放位置。你也可以按住滑鼠左鍵拖曳。"
+          }
+        }
+      }
+    },
     "VST-lb-Cel.title" : {
       "comment" : "Class = \"NSTextFieldCell\"; title = \"Video thumbnail start (% of duration)\"; ObjectID = \"VST-lb-Cel\";",
       "extractionState" : "extracted_with_value",

@@ -13,6 +13,10 @@ CGImageRef _Nullable DYCreateVideoPoster(NSString *resolvedPath, double fraction
 - (void)cancel;
 @end
 
+// Non-canceled requests complete on the main queue with a borrowed frame or NULL.
+DYVideoFrameStream *DYRequestVideoFrame(NSString *resolvedPath, double fraction, NSSize maximumSize,
+										void (^completion)(CGImageRef _Nullable frame));
+
 // The frame is borrowed during the callback, which runs on the main queue.
 DYVideoFrameStream *DYStartVideoFrameStream(NSString *resolvedPath, double fraction,
 										   NSSize maximumSize, void (^frameHandler)(CGImageRef frame));

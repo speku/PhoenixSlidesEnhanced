@@ -309,20 +309,53 @@ static double VideoSeekTime(DYVideoPreviewInfo *info, double fraction) {
 	return info->duration * MAX(0, MIN(1, fraction));
 }
 
+static NSData *ReadFrameAtFraction(NSString *path, DYVideoPreviewInfo *info, double fraction,
+									 NSSize size, DYVideoFrameStream *stream) {
+	double startTime = VideoSeekTime(info, fraction);
+	NSData *frame;
+	if (startTime < info->videoDuration)
+		frame = ReadPosterWithFallback(path, info, startTime, size, NO, stream);
+	// A seek at the end can be past the final frame's timestamp.
+	if (!frame && !stream.isCancelled)
+		frame = ReadPosterWithFallback(path, info, MAX(0, info->videoDuration - 2), size, YES, stream);
+	return frame;
+}
+
 CGImageRef DYCreateVideoPoster(NSString *path, double fraction, NSSize maximumSize, NSSize *outPixelSize) {
 	DYVideoPreviewInfo *info = LoadVideoInfo(path, nil);
 	*outPixelSize = info ? info->pixelSize : NSZeroSize;
 	NSSize size = FrameSize(*outPixelSize, maximumSize);
 	if (NSEqualSizes(size, NSZeroSize)) return NULL;
 
-	double startTime = VideoSeekTime(info, fraction);
-	NSData *frame;
-	if (startTime < info->videoDuration)
-		frame = ReadPosterWithFallback(path, info, startTime, size, NO, nil);
-	// A seek at the end can be past the final frame's timestamp.
-	if (!frame)
-		frame = ReadPosterWithFallback(path, info, MAX(0, info->videoDuration - 2), size, YES, nil);
+	NSData *frame = ReadFrameAtFraction(path, info, fraction, size, nil);
 	return frame ? CreateFrameImage(frame, size) : NULL;
+}
+
+static dispatch_queue_t VideoPreviewQueue(void) {
+	static dispatch_queue_t queue;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		queue = dispatch_queue_create("net.blyt.phoenixslides.video-preview", DISPATCH_QUEUE_SERIAL);
+	});
+	return queue;
+}
+
+DYVideoFrameStream *DYRequestVideoFrame(NSString *path, double fraction, NSSize maximumSize,
+										void (^completion)(CGImageRef _Nullable frame)) {
+	DYVideoFrameStream *stream = [[DYVideoFrameStream alloc] init];
+	dispatch_async(VideoPreviewQueue(), ^{
+		DYVideoPreviewInfo *info = LoadVideoInfo(path, stream);
+		if (stream.isCancelled) return;
+		NSSize size = info ? FrameSize(info->pixelSize, maximumSize) : NSZeroSize;
+		NSData *data = NSEqualSizes(size, NSZeroSize) ? nil : ReadFrameAtFraction(path, info, fraction, size, stream);
+		if (stream.isCancelled) return;
+		CGImageRef frame = data ? CreateFrameImage(data, size) : NULL;
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (!stream.isCancelled) completion(frame);
+			if (frame) CGImageRelease(frame);
+		});
+	});
+	return stream;
 }
 
 static BOOL PlayWithDecoder(NSString *path, DYVideoPreviewInfo *info, double startTime, NSSize size, BOOL hardware,
@@ -349,12 +382,7 @@ static BOOL PlayWithDecoder(NSString *path, DYVideoPreviewInfo *info, double sta
 
 DYVideoFrameStream *DYStartVideoFrameStream(NSString *path, double fraction, NSSize maximumSize, void (^frameHandler)(CGImageRef)) {
 	DYVideoFrameStream *stream = [[DYVideoFrameStream alloc] init];
-	static dispatch_queue_t playbackQueue;
-	static dispatch_once_t once;
-	dispatch_once(&once, ^{
-		playbackQueue = dispatch_queue_create("net.blyt.phoenixslides.video-preview", DISPATCH_QUEUE_SERIAL);
-	});
-	dispatch_async(playbackQueue, ^{
+	dispatch_async(VideoPreviewQueue(), ^{
 		DYVideoPreviewInfo *info = LoadVideoInfo(path, stream);
 		if (!info || stream.isCancelled) return;
 		NSSize size = FrameSize(info->pixelSize, maximumSize);

@@ -254,7 +254,7 @@
                                                 <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
                                             </textFieldCell>
                                         </textField>
-                                        <popUpButton verticalHuggingPriority="750" verticalCompressionResistancePriority="1000" translatesAutoresizingMaskIntoConstraints="NO" id="VSM-pu-Ctl">
+                                        <popUpButton toolTip="Hold this key and move across a video thumbnail to seek. You can also drag with the left mouse button." verticalHuggingPriority="750" verticalCompressionResistancePriority="1000" translatesAutoresizingMaskIntoConstraints="NO" id="VSM-pu-Ctl">
                                             <rect key="frame" x="20" y="212" width="111" height="24"/>
                                             <popUpButtonCell key="cell" type="push" title="Command ⌘" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" state="on" borderStyle="borderAndBezel" imageScaling="proportionallyDown" inset="2" selectedItem="VSM-it-Cmd" id="VSM-pu-Cel">
                                                 <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
