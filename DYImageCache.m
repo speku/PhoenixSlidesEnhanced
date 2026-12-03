@@ -19,7 +19,7 @@ NSArray<NSString *> *DYVideoThumbnailFileExtensions(void) {
 	static NSArray<NSString *> *extensions;
 	static dispatch_once_t once;
 	dispatch_once(&once, ^{
-		extensions = @[@"mp4", @"mov", @"mkv"];
+		extensions = @[@"mp4", @"mov", @"mkv", @"webm", @"m4v", @"avi", @"mpg", @"mpeg"];
 	});
 	return extensions;
 }

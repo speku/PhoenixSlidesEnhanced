@@ -56,6 +56,8 @@ SDKROOT=$(xcrun --sdk macosx --show-sdk-path)
 export SDKROOT
 export MACOSX_DEPLOYMENT_TARGET=11.5
 workers=$(sysctl -n hw.logicalcpu 2>/dev/null || printf '4\n')
+# MPEG program streams can use the raw MPEG video demuxer to identify their video codec.
+demuxers=avi,matroska,mov,mpegps,mpegvideo
 decoders=av1,dnxhd,dvvideo,ffv1,h263,h264,hevc,huffyuv,libdav1d,mjpeg,mpeg1video,mpeg2video,mpeg4,msmpeg4v1,msmpeg4v2,msmpeg4v3,prores,rawvideo,rv10,rv20,rv30,rv40,snow,theora,vc1,vp6,vp6a,vp6f,vp8,vp9,vvc,wmv1,wmv2,wmv3
 parsers=av1,dnxhd,h264,hevc,mjpeg,mpeg4video,mpegvideo,vc1,vp8,vp9,vvc
 filters=fps,format,hflip,scale,setsar,transpose,vflip
@@ -94,6 +96,7 @@ EOF
     cd "$work/$architecture"
     flags="-arch $architecture -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
     export PKG_CONFIG_PATH= PKG_CONFIG_LIBDIR="$dav1d_prefix/lib/pkgconfig"
+    # extract_extradata keeps MPEG sequence headers available after an input seek.
     "$ffmpeg_source/configure" \
       --target-os=darwin --arch="$architecture" --enable-cross-compile \
       --cc='xcrun --sdk macosx clang' \
@@ -103,8 +106,9 @@ EOF
       --disable-x86asm --disable-shared --enable-static --enable-zlib \
       --pkg-config-flags=--static --enable-libdav1d \
       --enable-videotoolbox --enable-hwaccel="$hwaccels" \
-      --enable-protocol=file,pipe --enable-demuxer=matroska,mov \
+      --enable-protocol=file,pipe --enable-demuxer="$demuxers" \
       --enable-decoder="$decoders" --enable-parser="$parsers" \
+      --enable-bsf=extract_extradata \
       --enable-encoder=rawvideo --enable-muxer=rawvideo \
       --enable-filter="$filters"
     make -j "$workers" ffmpeg ffprobe

@@ -1480,8 +1480,13 @@ NSDirectoryEnumerator *CreeveyEnumerator(NSString *path, BOOL recurseSubfolders)
 			}
 		}
 		filetypeDescriptions[@"mp4"] = UTTypeMPEG4Movie.localizedDescription;
+		filetypeDescriptions[@"m4v"] = filetypeDescriptions[@"mp4"];
 		filetypeDescriptions[@"mov"] = UTTypeQuickTimeMovie.localizedDescription;
 		filetypeDescriptions[@"mkv"] = NSLocalizedString(@"Matroska video", @"File Types preferences");
+		filetypeDescriptions[@"webm"] = NSLocalizedString(@"WebM video", @"File Types preferences");
+		filetypeDescriptions[@"avi"] = UTTypeAVI.localizedDescription;
+		filetypeDescriptions[@"mpeg"] = UTTypeMPEG.localizedDescription;
+		filetypeDescriptions[@"mpg"] = filetypeDescriptions[@"mpeg"];
 	}
 	if ([tableColumn.identifier isEqualToString:@"enabled"]) return @([filetypes containsObject:fileextensions[row]]);
 	if ([tableColumn.identifier isEqualToString:@"description"]) return filetypeDescriptions[fileextensions[row]];

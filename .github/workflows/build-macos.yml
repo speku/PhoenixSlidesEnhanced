@@ -30,30 +30,60 @@ jobs:
           brew install meson ninja pkgconf nasm
           bash scripts/build-ffmpeg.sh "$RUNNER_TEMP/ffmpeg"
 
-      - name: Verify VideoToolbox and software AV1 support
+      - name: Verify video preview helpers
         run: |
-          ffmpeg="$RUNNER_TEMP/ffmpeg/Helpers/ffmpeg"
-          "$ffmpeg" -hide_banner -hwaccels | grep -Fx videotoolbox
-          # The synthetic fixture has AV1 video and a silent Opus track.
-          decode() {
-            "$ffmpeg" -v error -nostdin -protocol_whitelist file,pipe \
-              -filter_threads 1 -hwaccel none -c:v libdav1d -threads 2 \
-              -ss "$1" -i tests/fixtures/av1-preview.mkv \
-              -map 0:V:0 -an -sn -dn -vf "${2}scale=32:18,setsar=1,format=bgra" \
-              -fps_mode passthrough -c:v rawvideo -threads 1 -f rawvideo -frames:v "$3" pipe:1
-          }
-          decode 1.0008 '' 1 > "$RUNNER_TEMP/av1-poster.bgra"
-          decode 5.004 'fps=24:start_time=0:round=up,' 3 > "$RUNNER_TEMP/av1-hover.bgra"
-          python3 - "$RUNNER_TEMP/av1-poster.bgra" "$RUNNER_TEMP/av1-hover.bgra" <<'PY'
+          helpers="$RUNNER_TEMP/ffmpeg/Helpers"
+          "$helpers/ffmpeg" -hide_banner -hwaccels | grep -Fx videotoolbox
+          python3 - "$helpers" <<'PY'
+          import json
           from pathlib import Path
+          import subprocess
           import sys
 
+          helpers = Path(sys.argv[1])
           frame_size = 32 * 18 * 4
-          poster = Path(sys.argv[1]).read_bytes()
-          hover = Path(sys.argv[2]).read_bytes()
-          assert len(poster) == frame_size and poster[1] > 200, "Expected a green poster at 10%"
-          assert len(hover) == 3 * frame_size, "Expected three hover frames"
-          assert all(hover[i] > 200 for i in range(0, len(hover), frame_size)), "Expected blue hover frames at 50%"
+          fixtures = {
+              "av1-preview.mkv": "av1",
+              "av1-preview.webm": "av1",
+              "preview.m4v": "mpeg4",
+              "preview.avi": "mpeg4",
+              "preview.mpg": "mpeg2video",
+              "preview.mpeg": "mpeg1video",
+          }
+
+          def decode(path, codec, media_format, position, frame_count, extra_filters=""):
+              decoder = ["-c:v", "libdav1d"] if codec == "av1" else []
+              preroll = min(position, 2) if media_format == "mpeg" else 0
+              input_position = position - preroll
+              seek_input = ["-ss", f"{input_position:.6f}"] if input_position > 0 else []
+              seek_output = ["-ss", f"{preroll:.6f}"] if preroll > 0 else []
+              return subprocess.check_output([
+                  helpers / "ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe",
+                  "-filter_threads", "1", "-hwaccel", "none", *decoder, "-threads", "2",
+                  *seek_input, "-i", path, *seek_output, "-map", "0:V:0", "-an", "-sn", "-dn",
+                  "-vf", f"{extra_filters}scale=32:18,setsar=1,format=bgra", "-fps_mode", "passthrough",
+                  "-c:v", "rawvideo", "-threads", "1", "-f", "rawvideo", "-frames:v", str(frame_count), "pipe:1",
+              ])
+
+          for name, codec in fixtures.items():
+              path = Path("tests/fixtures") / name
+              info = json.loads(subprocess.check_output([
+                  helpers / "ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
+                  "-select_streams", "V:0", "-show_entries", "stream=codec_name:format=duration,format_name", "-of", "json", "-i", path,
+              ]))
+              assert info["streams"][0]["codec_name"] == codec, f"{name}: expected {codec} video"
+              duration = float(info["format"]["duration"])
+              media_format = info["format"]["format_name"]
+              assert duration > 0, f"{name}: expected a positive duration"
+              poster = decode(path, codec, media_format, 0.1 * duration, 1)
+              hover = decode(path, codec, media_format, 0.5 * duration, 3, "fps=24:start_time=0:round=up,")
+              assert len(poster) == frame_size and poster[1] > 200, f"{name}: expected a green poster at 10%"
+              assert len(hover) == 3 * frame_size, f"{name}: expected three hover frames"
+              assert all(hover[i] > 200 for i in range(0, len(hover), frame_size)), f"{name}: expected blue hover frames at 50%"
+              if codec == "mpeg1video":
+                  frame = decode(path, codec, media_format, 0.3 * duration, 1)
+                  assert len(frame) == frame_size and frame[1] > 200, f"{name}: expected a green frame at 30%"
+              print(f"{name}: verified poster and hover seek")
           PY
 
       - name: Build universal Release app

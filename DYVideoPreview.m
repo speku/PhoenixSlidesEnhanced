@@ -9,7 +9,9 @@
 static const int PreviewFrameRate = 24;
 
 BOOL DYVideoUsesFrameStreamByDefault(NSString *resolvedPath) {
-	return [resolvedPath.pathExtension.lowercaseString isEqualToString:@"mkv"];
+	NSString *extension = resolvedPath.pathExtension.lowercaseString;
+	return ![extension isEqualToString:@"mp4"] && ![extension isEqualToString:@"mov"] &&
+		![extension isEqualToString:@"m4v"];
 }
 
 @interface DYVideoFrameStream ()
@@ -88,6 +90,7 @@ static NSTask *StartHelper(NSString *name, NSArray<NSString *> *arguments, NSPip
 	NSInteger streamIndex;
 	NSString *codecName;
 	BOOL supportsHardwareDecode;
+	BOOL isMPEGProgramStream;
 }
 @property (atomic) BOOL hardwareDecodeFailed;
 @end
@@ -151,7 +154,7 @@ static DYVideoPreviewInfo *LoadVideoInfo(NSString *path, DYVideoFrameStream *str
 	NSTask *task = StartHelper(@"ffprobe", @[
 		@"-v", @"error", @"-protocol_whitelist", @"file,pipe",
 		@"-select_streams", @"V:0", @"-of", @"json",
-		@"-show_entries", @"stream=index,codec_name,width,height,sample_aspect_ratio,duration:stream_tags=rotate,DURATION:stream_side_data=rotation:format=duration",
+		@"-show_entries", @"stream=index,codec_name,width,height,sample_aspect_ratio,duration:stream_tags=rotate,DURATION:stream_side_data=rotation:format=duration,format_name",
 		@"-i", path,
 	], output, stream);
 	if (!task) return nil;
@@ -185,6 +188,7 @@ static DYVideoPreviewInfo *LoadVideoInfo(NSString *path, DYVideoFrameStream *str
 	info->streamIndex = [video[@"index"] integerValue];
 	info->codecName = video[@"codec_name"];
 	info->supportsHardwareDecode = VideoToolboxSupportsCodec(info->codecName);
+	info->isMPEGProgramStream = [json[@"format"][@"format_name"] isEqualToString:@"mpeg"];
 	info->pixelSize = fabs(fmod(fabs(rotation), 180) - 90) < 1 ? NSMakeSize(height, width) : NSMakeSize(width, height);
 	info->duration = duration;
 	info->videoDuration = isfinite(videoDuration) && videoDuration > 0 ? MIN(videoDuration, duration) : duration;
@@ -218,8 +222,16 @@ static NSTask *StartDecoder(NSString *path, DYVideoPreviewInfo *info, double sta
 		[arguments addObjectsFromArray:@[[NSString stringWithFormat:@"-c:%ld", (long)info->streamIndex], decoder]];
 	if (hardware)
 		[arguments addObject:@"-xerror"];
+	// MPEG program streams can land inside a GOP after a byte seek. Decode a short preroll
+	// and discard output until the requested timestamp without decoding the entire file.
+	double preroll = info->isMPEGProgramStream ? MIN(startTime, 2.0) : 0;
+	double inputSeekTime = startTime - preroll;
+	if (!info->isMPEGProgramStream || inputSeekTime > 0)
+		[arguments addObjectsFromArray:@[@"-ss", [NSString stringWithFormat:@"%.6f", inputSeekTime]]];
+	[arguments addObjectsFromArray:@[@"-i", path]];
+	if (preroll > 0)
+		[arguments addObjectsFromArray:@[@"-ss", [NSString stringWithFormat:@"%.6f", preroll]]];
 	[arguments addObjectsFromArray:@[
-		@"-ss", [NSString stringWithFormat:@"%.6f", startTime], @"-i", path,
 		@"-map", [NSString stringWithFormat:@"0:%ld", (long)info->streamIndex],
 		@"-an", @"-sn", @"-dn", @"-vf", filters, @"-fps_mode", @"passthrough",
 		@"-c:v", @"rawvideo", @"-threads", @"1", @"-f", @"rawvideo",
