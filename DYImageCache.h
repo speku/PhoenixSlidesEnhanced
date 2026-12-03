@@ -14,6 +14,7 @@
 NSString *FileSize2String(unsigned long long fileSize);
 
 extern NSString * const DYVideoThumbnailStartPercentKey;
+NSArray<NSString *> *DYVideoThumbnailFileExtensions(void);
 BOOL FileIsPreviewableVideo(NSString *path); // Expects a resolved path.
 double DYVideoThumbnailStartFraction(void);
 CMTime DYVideoTimeAtFraction(CMTime duration, double fraction);

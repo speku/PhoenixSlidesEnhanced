@@ -9,6 +9,7 @@ on your disk. Features include the following:
 - Slideshows (full screen or in a window) with random, loop, and/or auto-advance options
 - Special support for sorting files by EXIF (creation) date
 - Support for animated GIF and WebP files
+- MP4, MOV, and MKV thumbnail previews with hover playback and modifier-click seeking
 - Support for viewing EXIF metadata
 
 And of course, it is open source! After a major code overhaul the source should be
@@ -27,6 +28,11 @@ and massaging those results. (I don't actually speak Italian!)
 ## Compiling
 
 The master branch will generally require the latest version of Xcode.
+
+Release builds include [FFmpeg](https://ffmpeg.org/) for MKV previews. The app bundle
+contains the corresponding source, licenses, and build script in `Contents/Resources/FFmpeg`.
+Run `bash scripts/build-ffmpeg.sh` to stage the universal helpers and their source
+for a local release. The macOS workflow shows how to copy and sign them inside the app.
 
 Commit 7d0cc7e should compile for 10.6+. https://github.com/gobbledegook/creevey/releases/tag/v1.3.1i
 

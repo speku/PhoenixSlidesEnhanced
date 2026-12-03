@@ -10,6 +10,7 @@
 #import "CreeveyMainWindowController.h"
 #import "DYCarbonGoodies.h"
 #import "DYImageCache.h"
+#import "DYMatroska.h"
 #import "NSMutableArray+DYMovable.h"
 #import "NSColor+TextColor.h"
 
@@ -95,6 +96,13 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
 - (NSView *)hitTest:(NSPoint)point { return nil; }
 @end
 
+@interface DYThumbnailVideoFrameView : NSImageView
+@end
+
+@implementation DYThumbnailVideoFrameView
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+@end
+
 static void *VideoPreviewItemStatusContext = &VideoPreviewItemStatusContext;
 
 @interface DYWrappingMatrix () <NSDraggingSource,NSMenuItemValidation>
@@ -131,12 +139,13 @@ static void *VideoPreviewItemStatusContext = &VideoPreviewItemStatusContext;
 
 	NSTrackingArea *_videoTrackingArea;
 	NSString *_videoCandidateFilename, *_videoCandidatePath;
-	NSString *_videoPreviewFilename;
+	NSString *_videoPreviewFilename, *_videoPreviewPath;
 	NSUInteger _videoPreviewIndex;
 	double _videoPreviewFraction;
 	NSUInteger _videoPreviewSeekGeneration;
 	AVPlayer *_videoPreviewPlayer;
-	DYThumbnailVideoView *_videoPreviewView;
+	DYVideoFrameStream *_videoPreviewFrameStream;
+	NSView *_videoPreviewView;
 }
 @synthesize delegate, loadingImage;
 
@@ -274,6 +283,7 @@ static void *VideoPreviewItemStatusContext = &VideoPreviewItemStatusContext;
 }
 
 - (void)dealloc {
+	[_videoPreviewFrameStream cancel];
 	[_videoPreviewPlayer.currentItem removeObserver:self forKeyPath:@"status" context:VideoPreviewItemStatusContext];
 	NSUserDefaultsController *u = NSUserDefaultsController.sharedUserDefaultsController;
 	[u removeObserver:self forKeyPath:@"values.DYWrappingMatrixMaxCellWidth"];
@@ -346,6 +356,11 @@ static void *VideoPreviewItemStatusContext = &VideoPreviewItemStatusContext;
 		NSPointInRect(point, [self imageRectForIndex:index]);
 }
 
+- (BOOL)isPreviewingVideoAtIndex:(NSUInteger)index resolvedPath:(NSString *)path {
+	return _videoPreviewIndex == index && [_videoPreviewFilename isEqualToString:filenames[index]] &&
+		[_videoPreviewPath isEqualToString:path];
+}
+
 - (void)updateVideoPreviewAtPoint:(NSPoint)point {
 	if (!self.window.keyWindow || self.hiddenOrHasHiddenAncestor || numCells == 0) {
 		[self stopVideoPreview];
@@ -357,7 +372,7 @@ static void *VideoPreviewItemStatusContext = &VideoPreviewItemStatusContext;
 		[self stopVideoPreview];
 		return;
 	}
-	if (_videoPreviewIndex == index && [_videoPreviewFilename isEqualToString:filenames[index]]) return;
+	if ([self isPreviewingVideoAtIndex:index resolvedPath:videoPath]) return;
 	[self playVideoPreviewAtIndex:index resolvedPath:videoPath fromFraction:DYVideoThumbnailStartFraction()];
 }
 
@@ -374,21 +389,54 @@ static void *VideoPreviewItemStatusContext = &VideoPreviewItemStatusContext;
 }
 
 - (void)playVideoPreviewAtIndex:(NSUInteger)index resolvedPath:(NSString *)path fromFraction:(double)fraction {
-	if (_videoPreviewIndex == index && [_videoPreviewFilename isEqualToString:filenames[index]]) {
-		_videoPreviewFraction = fraction;
+	BOOL sameVideo = [self isPreviewingVideoAtIndex:index resolvedPath:path];
+	if (!sameVideo) {
+		[self stopVideoPreview];
+		_videoPreviewIndex = index;
+		_videoPreviewFilename = filenames[index];
+		_videoPreviewPath = path;
+	}
+	_videoPreviewFraction = fraction;
+	if (DYVideoUsesFrameStream(path)) {
+		[self startVideoFrameStreamForPath:path];
+		return;
+	}
+	if (sameVideo) {
 		[self seekVideoPreview];
 		return;
 	}
-	[self stopVideoPreview];
-	_videoPreviewIndex = index;
-	_videoPreviewFilename = filenames[index];
-	_videoPreviewFraction = fraction;
 	NSURL *url = [NSURL fileURLWithPath:path isDirectory:NO];
 	AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:@{AVURLAssetPreferPreciseDurationAndTimingKey: @YES}];
 	AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:asset];
 	_videoPreviewPlayer = [AVPlayer playerWithPlayerItem:item];
 	_videoPreviewPlayer.muted = YES;
 	[item addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionInitial context:VideoPreviewItemStatusContext];
+}
+
+- (void)startVideoFrameStreamForPath:(NSString *)path {
+	NSUInteger generation = ++_videoPreviewSeekGeneration;
+	[_videoPreviewFrameStream cancel];
+	NSRect thumbnailRect = [self imageRectForIndex:_videoPreviewIndex];
+	NSSize pixelSize = [self convertRectToBacking:thumbnailRect].size;
+	__weak typeof(self) weakSelf = self;
+	_videoPreviewFrameStream = DYStartVideoFrameStream(path, _videoPreviewFraction, pixelSize, ^(CGImageRef frame) {
+		[weakSelf displayVideoFrame:frame generation:generation];
+	});
+}
+
+- (void)displayVideoFrame:(CGImageRef)frame generation:(NSUInteger)generation {
+	if (generation != _videoPreviewSeekGeneration) return;
+	DYThumbnailVideoFrameView *view = (DYThumbnailVideoFrameView *)_videoPreviewView;
+	if (!view) {
+		[self refreshVideoPreviewGeometry];
+		if (generation != _videoPreviewSeekGeneration) return;
+		view = [[DYThumbnailVideoFrameView alloc] initWithFrame:[self imageRectForIndex:_videoPreviewIndex]];
+		view.imageScaling = NSImageScaleProportionallyUpOrDown;
+		_videoPreviewView = view;
+		[self addSubview:view];
+	}
+	NSSize pixelSize = NSMakeSize(CGImageGetWidth(frame), CGImageGetHeight(frame));
+	view.image = [[NSImage alloc] initWithCGImage:frame size:[self convertSizeFromBacking:pixelSize]];
 }
 
 - (void)seekVideoPreview {
@@ -414,30 +462,35 @@ static void *VideoPreviewItemStatusContext = &VideoPreviewItemStatusContext;
 	[self refreshVideoPreviewGeometry];
 	if (!_videoPreviewPlayer) return;
 	if (!_videoPreviewView) {
-		_videoPreviewView = [[DYThumbnailVideoView alloc] initWithFrame:[self imageRectForIndex:_videoPreviewIndex]];
-		_videoPreviewView.wantsLayer = YES;
-		_videoPreviewView.playerLayer.player = _videoPreviewPlayer;
-		[self addSubview:_videoPreviewView];
+		DYThumbnailVideoView *view = [[DYThumbnailVideoView alloc] initWithFrame:[self imageRectForIndex:_videoPreviewIndex]];
+		view.wantsLayer = YES;
+		view.playerLayer.player = _videoPreviewPlayer;
+		_videoPreviewView = view;
+		[self addSubview:view];
 	}
 	[_videoPreviewPlayer play];
 }
 
 - (void)stopVideoPreview {
-	if (!_videoPreviewPlayer) return;
+	if (!_videoPreviewFilename) return;
 	++_videoPreviewSeekGeneration;
+	[_videoPreviewFrameStream cancel];
+	_videoPreviewFrameStream = nil;
 	AVPlayerItem *item = _videoPreviewPlayer.currentItem;
 	[item removeObserver:self forKeyPath:@"status" context:VideoPreviewItemStatusContext];
 	[item cancelPendingSeeks];
 	[_videoPreviewPlayer pause];
+	if ([_videoPreviewView isKindOfClass:DYThumbnailVideoView.class])
+		((DYThumbnailVideoView *)_videoPreviewView).playerLayer.player = nil;
 	_videoPreviewPlayer = nil;
 	_videoPreviewFilename = nil;
-	_videoPreviewView.playerLayer.player = nil;
+	_videoPreviewPath = nil;
 	[_videoPreviewView removeFromSuperview];
 	_videoPreviewView = nil;
 }
 
 - (void)refreshVideoPreviewGeometry {
-	if (!_videoPreviewPlayer) return;
+	if (!_videoPreviewFilename) return;
 	NSPoint mouseLocation = [self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil];
 	if (_videoPreviewIndex >= numCells || ![_videoPreviewFilename isEqualToString:filenames[_videoPreviewIndex]] ||
 		![self point:mouseLocation isInsideThumbnailAtIndex:_videoPreviewIndex]) {
@@ -448,7 +501,7 @@ static void *VideoPreviewItemStatusContext = &VideoPreviewItemStatusContext;
 }
 
 - (void)resetVideoPreview {
-	if (!_videoPreviewPlayer) return;
+	if (!_videoPreviewFilename) return;
 	[self stopVideoPreview];
 	[self updateVideoPreviewAtPoint:[self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil]];
 }

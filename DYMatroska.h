@@ -1,0 +1,20 @@
+@import Cocoa;
+
+NS_ASSUME_NONNULL_BEGIN
+
+// Paths passed to these functions have already been resolved by the browser.
+BOOL DYVideoUsesFrameStream(NSString *resolvedPath);
+
+// Call on a thumbnail worker.
+CGImageRef _Nullable DYCreateMatroskaPoster(NSString *resolvedPath, double fraction,
+										  NSSize maximumSize, NSSize *outPixelSize) CF_RETURNS_RETAINED;
+
+@interface DYVideoFrameStream : NSObject
+- (void)cancel;
+@end
+
+// The frame is borrowed during the callback, which runs on the main queue.
+DYVideoFrameStream *DYStartVideoFrameStream(NSString *resolvedPath, double fraction,
+										   NSSize maximumSize, void (^frameHandler)(CGImageRef frame));
+
+NS_ASSUME_NONNULL_END

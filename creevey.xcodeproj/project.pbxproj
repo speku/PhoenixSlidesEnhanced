@@ -25,6 +25,8 @@
 		F22BDC162B435F3900F53E37 /* PrefsWin.xib in Resources */ = {isa = PBXBuildFile; fileRef = F22BDC142B435F3900F53E37 /* PrefsWin.xib */; };
 		F234C0170810E9B700175D50 /* DYImageCache.h in Headers */ = {isa = PBXBuildFile; fileRef = F234C0150810E9B700175D50 /* DYImageCache.h */; };
 		F234C0180810E9B700175D50 /* DYImageCache.m in Sources */ = {isa = PBXBuildFile; fileRef = F234C0160810E9B700175D50 /* DYImageCache.m */; };
+		F2391DE32AE908750093D339 /* DYMatroska.h in Headers */ = {isa = PBXBuildFile; fileRef = F2391DE12AE908750093D339 /* DYMatroska.h */; };
+		F2391DE42AE908750093D339 /* DYMatroska.m in Sources */ = {isa = PBXBuildFile; fileRef = F2391DE22AE908750093D339 /* DYMatroska.m */; };
 		F23DC5130A86CEF7005E49FD /* slideshow.tif in Resources */ = {isa = PBXBuildFile; fileRef = F23DC5120A86CEF7005E49FD /* slideshow.tif */; };
 		F23F405A2B81979E0048E5A4 /* NSColor+TextColor.h in Headers */ = {isa = PBXBuildFile; fileRef = F23F40582B81979E0048E5A4 /* NSColor+TextColor.h */; };
 		F23F405B2B81979E0048E5A4 /* NSColor+TextColor.m in Sources */ = {isa = PBXBuildFile; fileRef = F23F40592B81979E0048E5A4 /* NSColor+TextColor.m */; };
@@ -146,6 +148,8 @@
 		F22BDC1A2B43632200F53E37 /* mul */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; name = mul; path = mul.lproj/PrefsWin.xcstrings; sourceTree = "<group>"; };
 		F234C0150810E9B700175D50 /* DYImageCache.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = DYImageCache.h; sourceTree = "<group>"; };
 		F234C0160810E9B700175D50 /* DYImageCache.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = DYImageCache.m; sourceTree = "<group>"; };
+		F2391DE12AE908750093D339 /* DYMatroska.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DYMatroska.h; sourceTree = "<group>"; };
+		F2391DE22AE908750093D339 /* DYMatroska.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = DYMatroska.m; sourceTree = "<group>"; };
 		F23DC5120A86CEF7005E49FD /* slideshow.tif */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = slideshow.tif; sourceTree = "<group>"; };
 		F23F40582B81979E0048E5A4 /* NSColor+TextColor.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = "NSColor+TextColor.h"; sourceTree = "<group>"; };
 		F23F40592B81979E0048E5A4 /* NSColor+TextColor.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = "NSColor+TextColor.m"; sourceTree = "<group>"; };
@@ -263,6 +267,8 @@
 				F262D801089AE58200CD3701 /* DYVersChecker.m */,
 				F234C0150810E9B700175D50 /* DYImageCache.h */,
 				F234C0160810E9B700175D50 /* DYImageCache.m */,
+				F2391DE12AE908750093D339 /* DYMatroska.h */,
+				F2391DE22AE908750093D339 /* DYMatroska.m */,
 				F2AE88E707EB877D008F2193 /* DirBrowserDelegate.h */,
 				F2AE88E807EB877D008F2193 /* DirBrowserDelegate.m */,
 				F2AE890C07EB9BB7008F2193 /* CreeveyController.h */,
@@ -468,6 +474,7 @@
 				F2F54190080A3846008AE60F /* DYCreeveyBrowser.h in Headers */,
 				F2A6DA5E2B3F7E01009D0B31 /* NSMutableArray+DYMovable.h in Headers */,
 				F234C0170810E9B700175D50 /* DYImageCache.h in Headers */,
+				F2391DE32AE908750093D339 /* DYMatroska.h in Headers */,
 				F28CA6B1085DF4590045386B /* NSIndexSetSymDiffExtension.h in Headers */,
 				F2FE4FB808842F3500550533 /* jpeglib.h in Headers */,
 				F2FE4FB908842F3500550533 /* jmorecfg.h in Headers */,
@@ -601,6 +608,7 @@
 				F2F54191080A3846008AE60F /* DYCreeveyBrowser.m in Sources */,
 				F2FFD7C92B2805C100036217 /* dcraw.c in Sources */,
 				F234C0180810E9B700175D50 /* DYImageCache.m in Sources */,
+				F2391DE42AE908750093D339 /* DYMatroska.m in Sources */,
 				F28CA6B2085DF4590045386B /* NSIndexSetSymDiffExtension.m in Sources */,
 				F2FE4FCA08842F5500550533 /* DYJpegtran.m in Sources */,
 				F23F405B2B81979E0048E5A4 /* NSColor+TextColor.m in Sources */,
@@ -753,12 +761,12 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "Phoenix Slides.entitlements";
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 37;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/libjpeg";
-				MARKETING_VERSION = 1.7.0;
+				MARKETING_VERSION = 1.8.0;
 				PRODUCT_BUNDLE_IDENTIFIER = net.blyt.phoenixslides;
 				PRODUCT_NAME = "Phoenix Slides";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -777,13 +785,13 @@
 				CLANG_ENABLE_OBJC_ARC = YES;
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "Phoenix Slides.entitlements";
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 37;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/libjpeg";
-				MARKETING_VERSION = 1.7.0;
+				MARKETING_VERSION = 1.8.0;
 				PRODUCT_BUNDLE_IDENTIFIER = net.blyt.phoenixslides;
 				PRODUCT_NAME = "Phoenix Slides";
 				SWIFT_EMIT_LOC_STRINGS = YES;

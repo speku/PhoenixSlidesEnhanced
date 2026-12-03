@@ -9,13 +9,24 @@
 
 #import "DYImageCache.h"
 #import "DYCarbonGoodies.h"
+#import "DYMatroska.h"
 #import <sys/stat.h>
 @import AVFoundation;
 
 NSString * const DYVideoThumbnailStartPercentKey = @"videoThumbnailStartPercent";
 
+NSArray<NSString *> *DYVideoThumbnailFileExtensions(void) {
+	static NSArray<NSString *> *extensions;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		extensions = @[@"mp4", @"mov", @"mkv"];
+	});
+	return extensions;
+}
+
 BOOL FileIsPreviewableVideo(NSString *path) {
-	return [path.pathExtension.lowercaseString isEqualToString:@"mp4"];
+	NSString *extension = path.pathExtension.lowercaseString;
+	return extension.length && [DYVideoThumbnailFileExtensions() containsObject:extension];
 }
 
 double DYVideoThumbnailStartFraction(void) {
@@ -446,6 +457,16 @@ static void ScaleCGImage(CGImageSourceRef orig, CGSize boundingSize, DYImageInfo
 }
 
 static void CreateVideoThumbnail(DYImageInfo *imgInfo, CGSize boundingSize) {
+	if (DYVideoUsesFrameStream(imgInfo.path)) {
+		CGImageRef frame = DYCreateMatroskaPoster(imgInfo.path, imgInfo.videoThumbnailFraction.doubleValue,
+												boundingSize, &imgInfo->pixelSize);
+		if (frame) {
+			imgInfo.image = [[NSImage alloc] initWithCGImage:frame size:NSZeroSize];
+			CGImageRelease(frame);
+		}
+		return;
+	}
+
 	AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:imgInfo.path isDirectory:NO]
 										  options:@{ AVURLAssetPreferPreciseDurationAndTimingKey: @YES }];
 	AVAssetTrack *track;

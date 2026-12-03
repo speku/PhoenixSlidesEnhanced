@@ -206,7 +206,7 @@ NSMutableAttributedString* Fileinfo2EXIFString(NSString *origPath, DYImageCache 
 			}
 			CFRelease(t);
 		}
-		[filetypes addObject:@"mp4"];
+		[filetypes addObjectsFromArray:DYVideoThumbnailFileExtensions()];
 		_revealedDirectories = [[NSMutableSet alloc] initWithObjects:[NSURL fileURLWithPath:(@"~/Desktop/").stringByResolvingSymlinksInPath isDirectory:YES], nil];
 		fileextensions = [filetypes.allObjects sortedArrayUsingSelector:@selector(caseInsensitiveCompare:)];
 		creeveyWindows = [[NSMutableArray alloc] initWithCapacity:5];
@@ -1480,6 +1480,8 @@ NSDirectoryEnumerator *CreeveyEnumerator(NSString *path, BOOL recurseSubfolders)
 			}
 		}
 		filetypeDescriptions[@"mp4"] = UTTypeMPEG4Movie.localizedDescription;
+		filetypeDescriptions[@"mov"] = UTTypeQuickTimeMovie.localizedDescription;
+		filetypeDescriptions[@"mkv"] = NSLocalizedString(@"Matroska video", @"File Types preferences");
 	}
 	if ([tableColumn.identifier isEqualToString:@"enabled"]) return @([filetypes containsObject:fileextensions[row]]);
 	if ([tableColumn.identifier isEqualToString:@"description"]) return filetypeDescriptions[fileextensions[row]];

@@ -10,12 +10,23 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
-    timeout-minutes: 15
+    runs-on: macos-15-intel
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - name: Restore FFmpeg helpers
+        id: ffmpeg-cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/ffmpeg
+          key: ffmpeg-universal-macos-15-intel-${{ hashFiles('scripts/build-ffmpeg.sh') }}
+
+      - name: Build universal FFmpeg helpers
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: bash scripts/build-ffmpeg.sh "$RUNNER_TEMP/ffmpeg"
 
       - name: Build universal Release app
         run: |
@@ -39,8 +50,17 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$plist")" = net.blyt.phoenixslides
           lipo "$app/Contents/MacOS/Phoenix Slides" -verify_arch arm64
           lipo "$app/Contents/MacOS/Phoenix Slides" -verify_arch x86_64
+          ditto "$RUNNER_TEMP/ffmpeg/Helpers" "$app/Contents/Helpers"
+          ditto "$RUNNER_TEMP/ffmpeg/Resources/FFmpeg" "$app/Contents/Resources/FFmpeg"
+          for tool in ffmpeg ffprobe; do
+            helper="$app/Contents/Helpers/$tool"
+            lipo "$helper" -verify_arch arm64
+            lipo "$helper" -verify_arch x86_64
+            codesign --force --sign - "$helper"
+            "$helper" -version
+          done
           codesign --force --sign - "$app"
-          codesign --verify --strict --verbose=2 "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
           archive="$RUNNER_TEMP/Phoenix-Slides-${version}-build-${build}-macOS.zip"
           ditto -c -k --keepParent "$app" "$archive"
           printf 'archive=%s\n' "$archive" >> "$GITHUB_OUTPUT"
