@@ -1,4 +1,5 @@
-/build
+/build/*
+!/build/Phoenix Slides.app/
 .DS_Store
 project.xcworkspace/
 xcuserdata/

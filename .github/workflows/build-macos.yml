@@ -3,6 +3,8 @@ name: Build macOS app
 on:
   push:
     branches: [master]
+    paths-ignore:
+      - 'build/Phoenix Slides.app/**'
   workflow_dispatch:
 
 permissions:
