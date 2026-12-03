@@ -56,9 +56,10 @@ SDKROOT=$(xcrun --sdk macosx --show-sdk-path)
 export SDKROOT
 export MACOSX_DEPLOYMENT_TARGET=11.5
 workers=$(sysctl -n hw.logicalcpu 2>/dev/null || printf '4\n')
-decoders=dnxhd,dvvideo,ffv1,h264,hevc,huffyuv,libdav1d,mjpeg,mpeg1video,mpeg2video,mpeg4,msmpeg4v1,msmpeg4v2,msmpeg4v3,prores,rawvideo,rv10,rv20,rv30,rv40,snow,theora,vc1,vp6,vp6a,vp6f,vp8,vp9,vvc,wmv1,wmv2,wmv3
+decoders=av1,dnxhd,dvvideo,ffv1,h263,h264,hevc,huffyuv,libdav1d,mjpeg,mpeg1video,mpeg2video,mpeg4,msmpeg4v1,msmpeg4v2,msmpeg4v3,prores,rawvideo,rv10,rv20,rv30,rv40,snow,theora,vc1,vp6,vp6a,vp6f,vp8,vp9,vvc,wmv1,wmv2,wmv3
 parsers=av1,dnxhd,h264,hevc,mjpeg,mpeg4video,mpegvideo,vc1,vp8,vp9,vvc
 filters=fps,format,hflip,scale,setsar,transpose,vflip
+hwaccels=av1_videotoolbox,h263_videotoolbox,h264_videotoolbox,hevc_videotoolbox,mpeg1_videotoolbox,mpeg2_videotoolbox,mpeg4_videotoolbox,prores_videotoolbox,vp9_videotoolbox
 
 for architecture in "${architectures[@]}"; do
   cpu_family="$architecture"
@@ -101,7 +102,8 @@ EOF
       --disable-debug --disable-doc --disable-ffplay --disable-avdevice \
       --disable-x86asm --disable-shared --enable-static --enable-zlib \
       --pkg-config-flags=--static --enable-libdav1d \
-      --enable-protocol=file,pipe --enable-demuxer=matroska \
+      --enable-videotoolbox --enable-hwaccel="$hwaccels" \
+      --enable-protocol=file,pipe --enable-demuxer=matroska,mov \
       --enable-decoder="$decoders" --enable-parser="$parsers" \
       --enable-encoder=rawvideo --enable-muxer=rawvideo \
       --enable-filter="$filters"

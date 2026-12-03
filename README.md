@@ -9,7 +9,7 @@ on your disk. Features include the following:
 - Slideshows (full screen or in a window) with random, loop, and/or auto-advance options
 - Special support for sorting files by EXIF (creation) date
 - Support for animated GIF and WebP files
-- MP4, MOV, and MKV thumbnail previews with hover playback and modifier-click seeking
+- MP4, MOV, and MKV thumbnail previews with hardware decoding when available, hover playback, and modifier-click seeking
 - Support for viewing EXIF metadata
 
 And of course, it is open source! After a major code overhaul the source should be
@@ -29,7 +29,7 @@ and massaging those results. (I don't actually speak Italian!)
 
 The master branch will generally require the latest version of Xcode.
 
-Release builds include FFmpeg for MKV previews and dav1d for software AV1 decoding.
+Release builds include FFmpeg for video previews and dav1d for software AV1 decoding.
 The app bundle contains their source, licenses, and build script in `Contents/Resources/FFmpeg`.
 [FFmpeg](https://ffmpeg.org/) · [dav1d](https://www.videolan.org/projects/dav1d.html)
 

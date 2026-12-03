@@ -3,11 +3,11 @@
 NS_ASSUME_NONNULL_BEGIN
 
 // Paths passed to these functions have already been resolved by the browser.
-BOOL DYVideoUsesFrameStream(NSString *resolvedPath);
+BOOL DYVideoUsesFrameStreamByDefault(NSString *resolvedPath);
 
 // Call on a thumbnail worker.
-CGImageRef _Nullable DYCreateMatroskaPoster(NSString *resolvedPath, double fraction,
-										  NSSize maximumSize, NSSize *outPixelSize) CF_RETURNS_RETAINED;
+CGImageRef _Nullable DYCreateVideoPoster(NSString *resolvedPath, double fraction,
+									   NSSize maximumSize, NSSize *outPixelSize) CF_RETURNS_RETAINED;
 
 @interface DYVideoFrameStream : NSObject
 - (void)cancel;

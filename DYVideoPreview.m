@@ -1,11 +1,14 @@
-#import "DYMatroska.h"
+#import "DYVideoPreview.h"
 #include <errno.h>
 #include <stdatomic.h>
+#include <sys/stat.h>
 #include <unistd.h>
+
+@import VideoToolbox;
 
 static const int PreviewFrameRate = 24;
 
-BOOL DYVideoUsesFrameStream(NSString *resolvedPath) {
+BOOL DYVideoUsesFrameStreamByDefault(NSString *resolvedPath) {
 	return [resolvedPath.pathExtension.lowercaseString isEqualToString:@"mkv"];
 }
 
@@ -77,11 +80,50 @@ static NSTask *StartHelper(NSString *name, NSArray<NSString *> *arguments, NSPip
 	return task;
 }
 
-typedef struct {
+@interface DYVideoPreviewInfo : NSObject {
+@public
 	NSSize pixelSize;
 	double duration;
 	double videoDuration;
-} MatroskaInfo;
+	NSInteger streamIndex;
+	NSString *codecName;
+	BOOL supportsHardwareDecode;
+}
+@property (atomic) BOOL hardwareDecodeFailed;
+@end
+
+@implementation DYVideoPreviewInfo
+@end
+
+static BOOL VideoToolboxSupportsCodec(NSString *name) {
+	static NSDictionary<NSString *, NSNumber *> *codecTypes;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		codecTypes = @{
+			@"av1": @(kCMVideoCodecType_AV1),
+			@"h263": @(kCMVideoCodecType_H263),
+			@"h264": @(kCMVideoCodecType_H264),
+			@"hevc": @(kCMVideoCodecType_HEVC),
+			@"mpeg1video": @(kCMVideoCodecType_MPEG1Video),
+			@"mpeg2video": @(kCMVideoCodecType_MPEG2Video),
+			@"mpeg4": @(kCMVideoCodecType_MPEG4Video),
+			@"prores": @(kCMVideoCodecType_AppleProRes422),
+			@"vp9": @(kCMVideoCodecType_VP9),
+		};
+	});
+	CMVideoCodecType type = [codecTypes[name] unsignedIntValue];
+	if (!type) return NO;
+	VTRegisterSupplementalVideoDecoderIfAvailable(type);
+	return VTIsHardwareDecodeSupported(type);
+}
+
+static NSString *VideoInfoCacheKey(NSString *path) {
+	struct stat attributes;
+	if (stat(path.fileSystemRepresentation, &attributes) || !S_ISREG(attributes.st_mode)) return nil;
+	return [NSString stringWithFormat:@"%@:%d:%llu:%lld:%lld:%ld", path, attributes.st_dev,
+			(unsigned long long)attributes.st_ino, (long long)attributes.st_size,
+			(long long)attributes.st_mtimespec.tv_sec, attributes.st_mtimespec.tv_nsec];
+}
 
 static double StreamDuration(NSDictionary *video) {
 	double duration = [video[@"duration"] doubleValue];
@@ -93,26 +135,38 @@ static double StreamDuration(NSDictionary *video) {
 	return 3600 * parts[0].doubleValue + 60 * parts[1].doubleValue + parts[2].doubleValue;
 }
 
-static MatroskaInfo LoadMatroskaInfo(NSString *path, DYVideoFrameStream *stream) {
+static DYVideoPreviewInfo *LoadVideoInfo(NSString *path, DYVideoFrameStream *stream) {
+	static NSCache<NSString *, DYVideoPreviewInfo *> *cache;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		cache = [[NSCache alloc] init];
+		cache.countLimit = 128;
+	});
+	NSString *key = VideoInfoCacheKey(path);
+	if (!key || stream.isCancelled) return nil;
+	DYVideoPreviewInfo *info = [cache objectForKey:key];
+	if (info) return info;
+
 	NSPipe *output = [NSPipe pipe];
 	NSTask *task = StartHelper(@"ffprobe", @[
 		@"-v", @"error", @"-protocol_whitelist", @"file,pipe",
 		@"-select_streams", @"V:0", @"-of", @"json",
-		@"-show_entries", @"stream=width,height,sample_aspect_ratio,duration:stream_tags=rotate,DURATION:stream_side_data=rotation:format=duration",
-		@"-f", @"matroska", @"-i", path,
+		@"-show_entries", @"stream=index,codec_name,width,height,sample_aspect_ratio,duration:stream_tags=rotate,DURATION:stream_side_data=rotation:format=duration",
+		@"-i", path,
 	], output, stream);
-	MatroskaInfo info = {0};
-	if (!task) return info;
+	if (!task) return nil;
 
 	NSData *data = [output.fileHandleForReading readDataToEndOfFile];
 	[task waitUntilExit];
 	stream.task = nil;
-	if (task.terminationStatus || stream.isCancelled) return info;
+	if (task.terminationStatus || stream.isCancelled) return nil;
 	NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
 	NSDictionary *video = [json[@"streams"] firstObject];
+	if (!video[@"index"] || !video[@"codec_name"]) return nil;
 	double videoDuration = StreamDuration(video);
 	double duration = [json[@"format"][@"duration"] doubleValue];
 	if (!isfinite(duration) || duration <= 0) duration = videoDuration;
+	if (!isfinite(duration) || duration <= 0) return nil;
 
 	double width = [video[@"width"] doubleValue];
 	double height = [video[@"height"] doubleValue];
@@ -127,12 +181,14 @@ static MatroskaInfo LoadMatroskaInfo(NSString *path, DYVideoFrameStream *stream)
 			break;
 		}
 	}
-	if (fabs(fmod(fabs(rotation), 180) - 90) < 1)
-		info.pixelSize = NSMakeSize(height, width);
-	else
-		info.pixelSize = NSMakeSize(width, height);
-	info.duration = isfinite(duration) && duration > 0 ? duration : 0;
-	info.videoDuration = isfinite(videoDuration) && videoDuration > 0 ? MIN(videoDuration, info.duration) : info.duration;
+	info = [[DYVideoPreviewInfo alloc] init];
+	info->streamIndex = [video[@"index"] integerValue];
+	info->codecName = video[@"codec_name"];
+	info->supportsHardwareDecode = VideoToolboxSupportsCodec(info->codecName);
+	info->pixelSize = fabs(fmod(fabs(rotation), 180) - 90) < 1 ? NSMakeSize(height, width) : NSMakeSize(width, height);
+	info->duration = duration;
+	info->videoDuration = isfinite(videoDuration) && videoDuration > 0 ? MIN(videoDuration, duration) : duration;
+	[cache setObject:info forKey:key];
 	return info;
 }
 
@@ -146,18 +202,28 @@ static NSSize FrameSize(NSSize pixelSize, NSSize maximumSize) {
 	return NSMakeSize(MAX(1, round(pixelSize.width * scale)), MAX(1, round(pixelSize.height * scale)));
 }
 
-static NSTask *StartDecoder(NSString *path, double startTime, NSSize size,
-						   BOOL oneFrame, BOOL paced, NSPipe *output, DYVideoFrameStream *stream) {
+static NSTask *StartDecoder(NSString *path, DYVideoPreviewInfo *info, double startTime, NSSize size,
+						   BOOL hardware, BOOL oneFrame, BOOL paced, NSPipe *output, DYVideoFrameStream *stream) {
 	NSMutableString *filters = [NSMutableString string];
 	// Round later samples up so the first frame survives conversion to the preview frame rate.
 	if (paced) [filters appendFormat:@"fps=%d:start_time=0:round=up,", PreviewFrameRate];
 	[filters appendFormat:@"scale=%.0f:%.0f,setsar=1,format=bgra", size.width, size.height];
 	NSMutableArray<NSString *> *arguments = [@[
 		@"-v", @"error", @"-nostdin", @"-protocol_whitelist", @"file,pipe", @"-filter_threads", @"1",
-		@"-threads", @"2", @"-ss", [NSString stringWithFormat:@"%.6f", startTime], @"-f", @"matroska", @"-i", path,
-		@"-map", @"0:V:0", @"-an", @"-sn", @"-dn", @"-vf", filters, @"-fps_mode", @"passthrough",
-		@"-c:v", @"rawvideo", @"-threads", @"1", @"-f", @"rawvideo",
+		@"-threads", @"2",
+		[NSString stringWithFormat:@"-hwaccel:%ld", (long)info->streamIndex], hardware ? @"videotoolbox" : @"none",
 	] mutableCopy];
+	NSString *decoder = hardware ? info->codecName : [info->codecName isEqualToString:@"av1"] ? @"libdav1d" : nil;
+	if (decoder)
+		[arguments addObjectsFromArray:@[[NSString stringWithFormat:@"-c:%ld", (long)info->streamIndex], decoder]];
+	if (hardware)
+		[arguments addObject:@"-xerror"];
+	[arguments addObjectsFromArray:@[
+		@"-ss", [NSString stringWithFormat:@"%.6f", startTime], @"-i", path,
+		@"-map", [NSString stringWithFormat:@"0:%ld", (long)info->streamIndex],
+		@"-an", @"-sn", @"-dn", @"-vf", filters, @"-fps_mode", @"passthrough",
+		@"-c:v", @"rawvideo", @"-threads", @"1", @"-f", @"rawvideo",
+	]];
 	if (oneFrame) [arguments addObjectsFromArray:@[@"-frames:v", @"1"]];
 	[arguments addObject:@"pipe:1"];
 	return StartHelper(@"ffmpeg", arguments, output, stream);
@@ -188,9 +254,14 @@ static CGImageRef CreateFrameImage(NSData *data, NSSize size) {
 	return image;
 }
 
-static NSData *ReadPosterData(NSString *path, double startTime, NSSize size, BOOL lastFrame, DYVideoFrameStream *stream) {
+static BOOL ShouldTryHardwareDecode(DYVideoPreviewInfo *info) {
+	return info->supportsHardwareDecode && !info.hardwareDecodeFailed;
+}
+
+static NSData *ReadPosterData(NSString *path, DYVideoPreviewInfo *info, double startTime, NSSize size,
+							  BOOL lastFrame, BOOL hardware, DYVideoFrameStream *stream) {
 	NSPipe *output = [NSPipe pipe];
-	NSTask *task = StartDecoder(path, startTime, size, !lastFrame, NO, output, stream);
+	NSTask *task = StartDecoder(path, info, startTime, size, hardware, !lastFrame, NO, output, stream);
 	if (!task) return nil;
 
 	NSData *result;
@@ -205,27 +276,63 @@ static NSData *ReadPosterData(NSString *path, double startTime, NSSize size, BOO
 	[output.fileHandleForReading closeFile];
 	[task waitUntilExit];
 	stream.task = nil;
+	// A partial decode does not establish that the last image was the final frame.
+	if (lastFrame && task.terminationStatus != 0) return nil;
 	return result;
 }
 
-static double VideoSeekTime(MatroskaInfo info, double fraction) {
-	return info.duration * MAX(0, MIN(1, fraction));
+static NSData *ReadPosterWithFallback(NSString *path, DYVideoPreviewInfo *info, double startTime,
+									  NSSize size, BOOL lastFrame, DYVideoFrameStream *stream) {
+	BOOL tryHardware = ShouldTryHardwareDecode(info);
+	if (tryHardware) {
+		NSData *frame = ReadPosterData(path, info, startTime, size, lastFrame, YES, stream);
+		if (frame || stream.isCancelled) return frame;
+	}
+	NSData *frame = ReadPosterData(path, info, startTime, size, lastFrame, NO, stream);
+	if (frame && tryHardware) info.hardwareDecodeFailed = YES;
+	return frame;
 }
 
-CGImageRef DYCreateMatroskaPoster(NSString *path, double fraction, NSSize maximumSize, NSSize *outPixelSize) {
-	MatroskaInfo info = LoadMatroskaInfo(path, nil);
-	*outPixelSize = info.pixelSize;
-	NSSize size = FrameSize(info.pixelSize, maximumSize);
-	if (info.duration <= 0 || NSEqualSizes(size, NSZeroSize)) return NULL;
+static double VideoSeekTime(DYVideoPreviewInfo *info, double fraction) {
+	return info->duration * MAX(0, MIN(1, fraction));
+}
+
+CGImageRef DYCreateVideoPoster(NSString *path, double fraction, NSSize maximumSize, NSSize *outPixelSize) {
+	DYVideoPreviewInfo *info = LoadVideoInfo(path, nil);
+	*outPixelSize = info ? info->pixelSize : NSZeroSize;
+	NSSize size = FrameSize(*outPixelSize, maximumSize);
+	if (NSEqualSizes(size, NSZeroSize)) return NULL;
 
 	double startTime = VideoSeekTime(info, fraction);
 	NSData *frame;
-	if (startTime < info.videoDuration)
-		frame = ReadPosterData(path, startTime, size, NO, nil);
+	if (startTime < info->videoDuration)
+		frame = ReadPosterWithFallback(path, info, startTime, size, NO, nil);
 	// A seek at the end can be past the final frame's timestamp.
 	if (!frame)
-		frame = ReadPosterData(path, MAX(0, info.videoDuration - 2), size, YES, nil);
+		frame = ReadPosterWithFallback(path, info, MAX(0, info->videoDuration - 2), size, YES, nil);
 	return frame ? CreateFrameImage(frame, size) : NULL;
+}
+
+static BOOL PlayWithDecoder(NSString *path, DYVideoPreviewInfo *info, double startTime, NSSize size, BOOL hardware,
+							DYVideoFrameStream *stream, void (^handler)(CGImageRef), NSUInteger *frameCount) {
+	NSPipe *output = [NSPipe pipe];
+	NSTask *task = StartDecoder(path, info, startTime, size, hardware, NO, YES, output, stream);
+	if (!task) return NO;
+
+	dispatch_time_t deadline = DISPATCH_TIME_NOW;
+	while (!stream.isCancelled) {
+		@autoreleasepool {
+			NSData *data = ReadFrame(output.fileHandleForReading.fileDescriptor, size);
+			if (!data || ![stream waitUntilPresentationTime:deadline]) break;
+			[stream deliverFrameData:data size:size handler:handler];
+			++*frameCount;
+			deadline = dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / PreviewFrameRate);
+		}
+	}
+	[output.fileHandleForReading closeFile];
+	[task waitUntilExit];
+	stream.task = nil;
+	return task.terminationStatus == 0;
 }
 
 DYVideoFrameStream *DYStartVideoFrameStream(NSString *path, double fraction, NSSize maximumSize, void (^frameHandler)(CGImageRef)) {
@@ -236,32 +343,29 @@ DYVideoFrameStream *DYStartVideoFrameStream(NSString *path, double fraction, NSS
 		playbackQueue = dispatch_queue_create("net.blyt.phoenixslides.video-preview", DISPATCH_QUEUE_SERIAL);
 	});
 	dispatch_async(playbackQueue, ^{
-		MatroskaInfo info = LoadMatroskaInfo(path, stream);
-		NSSize size = FrameSize(info.pixelSize, maximumSize);
-		if (stream.isCancelled || info.duration <= 0 || NSEqualSizes(size, NSZeroSize)) return;
+		DYVideoPreviewInfo *info = LoadVideoInfo(path, stream);
+		if (!info || stream.isCancelled) return;
+		NSSize size = FrameSize(info->pixelSize, maximumSize);
+		if (NSEqualSizes(size, NSZeroSize)) return;
 		double startTime = VideoSeekTime(info, fraction);
 
-		BOOL deliveredFrame = NO;
-		if (startTime < info.videoDuration) {
-			NSPipe *output = [NSPipe pipe];
-			NSTask *task = StartDecoder(path, startTime, size, NO, YES, output, stream);
-			if (!task) return;
-			dispatch_time_t deadline = DISPATCH_TIME_NOW;
-			while (!stream.isCancelled) {
-				@autoreleasepool {
-					NSData *data = ReadFrame(output.fileHandleForReading.fileDescriptor, size);
-					if (!data || ![stream waitUntilPresentationTime:deadline]) break;
-					[stream deliverFrameData:data size:size handler:frameHandler];
-					deliveredFrame = YES;
-					deadline = dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / PreviewFrameRate);
-				}
+		NSUInteger frameCount = 0;
+		if (startTime < info->videoDuration) {
+			BOOL tryHardware = ShouldTryHardwareDecode(info);
+			if (tryHardware) {
+				BOOL finished = PlayWithDecoder(path, info, startTime, size, YES, stream, frameHandler, &frameCount);
+				if ((finished && frameCount) || stream.isCancelled) return;
+				// Continue where the hardware decoder stopped if it already delivered frames.
+				startTime += (double)frameCount / PreviewFrameRate;
 			}
-			[output.fileHandleForReading closeFile];
-			[task waitUntilExit];
-			stream.task = nil;
+			if (startTime < info->videoDuration) {
+				NSUInteger hardwareFrameCount = frameCount;
+				PlayWithDecoder(path, info, startTime, size, NO, stream, frameHandler, &frameCount);
+				if (tryHardware && frameCount > hardwareFrameCount) info.hardwareDecodeFailed = YES;
+			}
 		}
-		if (!deliveredFrame && !stream.isCancelled) {
-			NSData *frame = ReadPosterData(path, MAX(0, info.videoDuration - 2), size, YES, stream);
+		if (!frameCount && !stream.isCancelled) {
+			NSData *frame = ReadPosterWithFallback(path, info, MAX(0, info->videoDuration - 2), size, YES, stream);
 			if (frame) [stream deliverFrameData:frame size:size handler:frameHandler];
 		}
 	});

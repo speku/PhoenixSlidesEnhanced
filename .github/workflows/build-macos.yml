@@ -30,13 +30,15 @@ jobs:
           brew install meson ninja pkgconf nasm
           bash scripts/build-ffmpeg.sh "$RUNNER_TEMP/ffmpeg"
 
-      - name: Verify AV1 MKV poster and hover decoding
+      - name: Verify VideoToolbox and software AV1 support
         run: |
           ffmpeg="$RUNNER_TEMP/ffmpeg/Helpers/ffmpeg"
+          "$ffmpeg" -hide_banner -hwaccels | grep -Fx videotoolbox
           # The synthetic fixture has AV1 video and a silent Opus track.
           decode() {
             "$ffmpeg" -v error -nostdin -protocol_whitelist file,pipe \
-              -filter_threads 1 -threads 2 -ss "$1" -f matroska -i tests/fixtures/av1-preview.mkv \
+              -filter_threads 1 -hwaccel none -c:v libdav1d -threads 2 \
+              -ss "$1" -i tests/fixtures/av1-preview.mkv \
               -map 0:V:0 -an -sn -dn -vf "${2}scale=32:18,setsar=1,format=bgra" \
               -fps_mode passthrough -c:v rawvideo -threads 1 -f rawvideo -frames:v "$3" pipe:1
           }

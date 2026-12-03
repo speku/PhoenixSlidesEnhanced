@@ -10,7 +10,7 @@
 #import "CreeveyMainWindowController.h"
 #import "DYCarbonGoodies.h"
 #import "DYImageCache.h"
-#import "DYMatroska.h"
+#import "DYVideoPreview.h"
 #import "NSMutableArray+DYMovable.h"
 #import "NSColor+TextColor.h"
 
@@ -103,7 +103,7 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
 - (NSView *)hitTest:(NSPoint)point { return nil; }
 @end
 
-static void *VideoPreviewItemStatusContext = &VideoPreviewItemStatusContext;
+static void *VideoPreviewStatusContext = &VideoPreviewStatusContext;
 
 @interface DYWrappingMatrix () <NSDraggingSource,NSMenuItemValidation>
 - (void)resize:(id)anObject; // called to recalc, set frame height
@@ -266,12 +266,17 @@ static void *VideoPreviewItemStatusContext = &VideoPreviewItemStatusContext;
                         change:(NSDictionary *)c
                        context:(void *)context
 {
-	if (context == VideoPreviewItemStatusContext) {
-		AVPlayerItem *item = object;
+	if (context == VideoPreviewStatusContext) {
 		__weak typeof(self) weakSelf = self;
 		dispatch_async(dispatch_get_main_queue(), ^{
 			DYWrappingMatrix *matrix = weakSelf;
-			if (matrix && matrix->_videoPreviewPlayer.currentItem == item && item.status == AVPlayerItemStatusReadyToPlay)
+			if (!matrix) return;
+			AVPlayer *player = matrix->_videoPreviewPlayer;
+			AVPlayerItem *item = player.currentItem;
+			if (object != player && object != item) return;
+			if (player.status == AVPlayerStatusFailed || item.status == AVPlayerItemStatusFailed)
+				[matrix fallBackToVideoFrameStream];
+			else if (object == item && item.status == AVPlayerItemStatusReadyToPlay)
 				[matrix seekVideoPreview];
 		});
 	} else if ([keyPath isEqual:@"values.DYWrappingMatrixMaxCellWidth"]) {
@@ -284,7 +289,8 @@ static void *VideoPreviewItemStatusContext = &VideoPreviewItemStatusContext;
 
 - (void)dealloc {
 	[_videoPreviewFrameStream cancel];
-	[_videoPreviewPlayer.currentItem removeObserver:self forKeyPath:@"status" context:VideoPreviewItemStatusContext];
+	[_videoPreviewPlayer removeObserver:self forKeyPath:@"status" context:VideoPreviewStatusContext];
+	[_videoPreviewPlayer.currentItem removeObserver:self forKeyPath:@"status" context:VideoPreviewStatusContext];
 	NSUserDefaultsController *u = NSUserDefaultsController.sharedUserDefaultsController;
 	[u removeObserver:self forKeyPath:@"values.DYWrappingMatrixMaxCellWidth"];
 	[u removeObserver:self forKeyPath:@"values.DYWrappingMatrixBgColor"];
@@ -397,7 +403,7 @@ static void *VideoPreviewItemStatusContext = &VideoPreviewItemStatusContext;
 		_videoPreviewPath = path;
 	}
 	_videoPreviewFraction = fraction;
-	if (DYVideoUsesFrameStream(path)) {
+	if (_videoPreviewFrameStream || DYVideoUsesFrameStreamByDefault(path)) {
 		[self startVideoFrameStreamForPath:path];
 		return;
 	}
@@ -410,7 +416,8 @@ static void *VideoPreviewItemStatusContext = &VideoPreviewItemStatusContext;
 	AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:asset];
 	_videoPreviewPlayer = [AVPlayer playerWithPlayerItem:item];
 	_videoPreviewPlayer.muted = YES;
-	[item addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionInitial context:VideoPreviewItemStatusContext];
+	[_videoPreviewPlayer addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionInitial context:VideoPreviewStatusContext];
+	[item addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionInitial context:VideoPreviewStatusContext];
 }
 
 - (void)startVideoFrameStreamForPath:(NSString *)path {
@@ -444,31 +451,69 @@ static void *VideoPreviewItemStatusContext = &VideoPreviewItemStatusContext;
 	AVPlayerItem *item = player.currentItem;
 	if (item.status != AVPlayerItemStatusReadyToPlay) return;
 	CMTime position = DYVideoTimeAtFraction(item.duration, _videoPreviewFraction);
-	if (!CMTIME_IS_NUMERIC(position)) return;
+	if (!CMTIME_IS_NUMERIC(position)) {
+		[self fallBackToVideoFrameStream];
+		return;
+	}
 	NSUInteger generation = ++_videoPreviewSeekGeneration;
 	[player pause];
 	__weak typeof(self) weakSelf = self;
 	[player seekToTime:position toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
-		if (!finished) return;
 		dispatch_async(dispatch_get_main_queue(), ^{
 			DYWrappingMatrix *matrix = weakSelf;
-			if (matrix) [matrix playVideoPreviewAfterSeek:generation];
+			if (!matrix || generation != matrix->_videoPreviewSeekGeneration) return;
+			if (finished)
+				[matrix playVideoPreviewAfterSeek];
+			else
+				[matrix fallBackToVideoFrameStream];
 		});
 	}];
 }
 
-- (void)playVideoPreviewAfterSeek:(NSUInteger)generation {
-	if (generation != _videoPreviewSeekGeneration || !_videoPreviewPlayer) return;
+- (void)playVideoPreviewAfterSeek {
 	[self refreshVideoPreviewGeometry];
 	if (!_videoPreviewPlayer) return;
+	DYThumbnailVideoView *view = (DYThumbnailVideoView *)_videoPreviewView;
 	if (!_videoPreviewView) {
-		DYThumbnailVideoView *view = [[DYThumbnailVideoView alloc] initWithFrame:[self imageRectForIndex:_videoPreviewIndex]];
+		view = [[DYThumbnailVideoView alloc] initWithFrame:[self imageRectForIndex:_videoPreviewIndex]];
 		view.wantsLayer = YES;
 		view.playerLayer.player = _videoPreviewPlayer;
 		_videoPreviewView = view;
 		[self addSubview:view];
 	}
 	[_videoPreviewPlayer play];
+	if (!view.playerLayer.readyForDisplay) {
+		// A playable item can still have no video frames the native layer can display.
+		NSUInteger generation = _videoPreviewSeekGeneration;
+		__weak typeof(self) weakSelf = self;
+		__weak AVPlayerLayer *weakLayer = view.playerLayer;
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+			DYWrappingMatrix *matrix = weakSelf;
+			AVPlayerLayer *layer = weakLayer;
+			if (matrix && layer && generation == matrix->_videoPreviewSeekGeneration && !layer.readyForDisplay)
+				[matrix fallBackToVideoFrameStream];
+		});
+	}
+}
+
+- (void)fallBackToVideoFrameStream {
+	[self refreshVideoPreviewGeometry];
+	if (!_videoPreviewPlayer) return;
+	[self stopNativeVideoPreview];
+	[self startVideoFrameStreamForPath:_videoPreviewPath];
+}
+
+- (void)stopNativeVideoPreview {
+	if (!_videoPreviewPlayer) return;
+	AVPlayerItem *item = _videoPreviewPlayer.currentItem;
+	[_videoPreviewPlayer removeObserver:self forKeyPath:@"status" context:VideoPreviewStatusContext];
+	[item removeObserver:self forKeyPath:@"status" context:VideoPreviewStatusContext];
+	[item cancelPendingSeeks];
+	[_videoPreviewPlayer pause];
+	((DYThumbnailVideoView *)_videoPreviewView).playerLayer.player = nil;
+	_videoPreviewPlayer = nil;
+	[_videoPreviewView removeFromSuperview];
+	_videoPreviewView = nil;
 }
 
 - (void)stopVideoPreview {
@@ -476,13 +521,7 @@ static void *VideoPreviewItemStatusContext = &VideoPreviewItemStatusContext;
 	++_videoPreviewSeekGeneration;
 	[_videoPreviewFrameStream cancel];
 	_videoPreviewFrameStream = nil;
-	AVPlayerItem *item = _videoPreviewPlayer.currentItem;
-	[item removeObserver:self forKeyPath:@"status" context:VideoPreviewItemStatusContext];
-	[item cancelPendingSeeks];
-	[_videoPreviewPlayer pause];
-	if ([_videoPreviewView isKindOfClass:DYThumbnailVideoView.class])
-		((DYThumbnailVideoView *)_videoPreviewView).playerLayer.player = nil;
-	_videoPreviewPlayer = nil;
+	[self stopNativeVideoPreview];
 	_videoPreviewFilename = nil;
 	_videoPreviewPath = nil;
 	[_videoPreviewView removeFromSuperview];

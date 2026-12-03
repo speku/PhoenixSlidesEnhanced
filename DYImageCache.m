@@ -9,7 +9,7 @@
 
 #import "DYImageCache.h"
 #import "DYCarbonGoodies.h"
-#import "DYMatroska.h"
+#import "DYVideoPreview.h"
 #import <sys/stat.h>
 @import AVFoundation;
 
@@ -456,17 +456,7 @@ static void ScaleCGImage(CGImageSourceRef orig, CGSize boundingSize, DYImageInfo
 	}
 }
 
-static void CreateVideoThumbnail(DYImageInfo *imgInfo, CGSize boundingSize) {
-	if (DYVideoUsesFrameStream(imgInfo.path)) {
-		CGImageRef frame = DYCreateMatroskaPoster(imgInfo.path, imgInfo.videoThumbnailFraction.doubleValue,
-												boundingSize, &imgInfo->pixelSize);
-		if (frame) {
-			imgInfo.image = [[NSImage alloc] initWithCGImage:frame size:NSZeroSize];
-			CGImageRelease(frame);
-		}
-		return;
-	}
-
+static void CreateAVFoundationThumbnail(DYImageInfo *imgInfo, CGSize boundingSize) {
 	AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:imgInfo.path isDirectory:NO]
 										  options:@{ AVURLAssetPreferPreciseDurationAndTimingKey: @YES }];
 	AVAssetTrack *track;
@@ -502,6 +492,19 @@ static void CreateVideoThumbnail(DYImageInfo *imgInfo, CGSize boundingSize) {
 		CFRelease(frame);
 		CGRect trackRect = CGRectApplyAffineTransform((CGRect){CGPointZero, track.naturalSize}, track.preferredTransform);
 		imgInfo->pixelSize = trackRect.size;
+	}
+}
+
+static void CreateVideoThumbnail(DYImageInfo *imgInfo, CGSize boundingSize) {
+	if (!DYVideoUsesFrameStreamByDefault(imgInfo.path)) {
+		CreateAVFoundationThumbnail(imgInfo, boundingSize);
+		if (imgInfo.image) return;
+	}
+	CGImageRef frame = DYCreateVideoPoster(imgInfo.path, imgInfo.videoThumbnailFraction.doubleValue,
+											 boundingSize, &imgInfo->pixelSize);
+	if (frame) {
+		imgInfo.image = [[NSImage alloc] initWithCGImage:frame size:NSZeroSize];
+		CGImageRelease(frame);
 	}
 }
 
