@@ -29,10 +29,13 @@ and massaging those results. (I don't actually speak Italian!)
 
 The master branch will generally require the latest version of Xcode.
 
-Release builds include [FFmpeg](https://ffmpeg.org/) for MKV previews. The app bundle
-contains the corresponding source, licenses, and build script in `Contents/Resources/FFmpeg`.
-Run `bash scripts/build-ffmpeg.sh` to stage the universal helpers and their source
-for a local release. The macOS workflow shows how to copy and sign them inside the app.
+Release builds include FFmpeg for MKV previews and dav1d for software AV1 decoding.
+The app bundle contains their source, licenses, and build script in `Contents/Resources/FFmpeg`.
+[FFmpeg](https://ffmpeg.org/) · [dav1d](https://www.videolan.org/projects/dav1d.html)
+
+To stage the universal helpers for a local release, install Meson, Ninja, pkgconf,
+and NASM, then run `bash scripts/build-ffmpeg.sh`. The macOS workflow shows how to
+copy and sign them inside the app.
 
 Commit 7d0cc7e should compile for 10.6+. https://github.com/gobbledegook/creevey/releases/tag/v1.3.1i
 

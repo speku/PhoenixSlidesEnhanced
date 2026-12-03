@@ -26,7 +26,33 @@ jobs:
 
       - name: Build universal FFmpeg helpers
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
-        run: bash scripts/build-ffmpeg.sh "$RUNNER_TEMP/ffmpeg"
+        run: |
+          brew install meson ninja pkgconf nasm
+          bash scripts/build-ffmpeg.sh "$RUNNER_TEMP/ffmpeg"
+
+      - name: Verify AV1 MKV poster and hover decoding
+        run: |
+          ffmpeg="$RUNNER_TEMP/ffmpeg/Helpers/ffmpeg"
+          # The synthetic fixture has AV1 video and a silent Opus track.
+          decode() {
+            "$ffmpeg" -v error -nostdin -protocol_whitelist file,pipe \
+              -filter_threads 1 -threads 2 -ss "$1" -f matroska -i tests/fixtures/av1-preview.mkv \
+              -map 0:V:0 -an -sn -dn -vf "${2}scale=32:18,setsar=1,format=bgra" \
+              -fps_mode passthrough -c:v rawvideo -threads 1 -f rawvideo -frames:v "$3" pipe:1
+          }
+          decode 1.0008 '' 1 > "$RUNNER_TEMP/av1-poster.bgra"
+          decode 5.004 'fps=24:start_time=0:round=up,' 3 > "$RUNNER_TEMP/av1-hover.bgra"
+          python3 - "$RUNNER_TEMP/av1-poster.bgra" "$RUNNER_TEMP/av1-hover.bgra" <<'PY'
+          from pathlib import Path
+          import sys
+
+          frame_size = 32 * 18 * 4
+          poster = Path(sys.argv[1]).read_bytes()
+          hover = Path(sys.argv[2]).read_bytes()
+          assert len(poster) == frame_size and poster[1] > 200, "Expected a green poster at 10%"
+          assert len(hover) == 3 * frame_size, "Expected three hover frames"
+          assert all(hover[i] > 200 for i in range(0, len(hover), frame_size)), "Expected blue hover frames at 50%"
+          PY
 
       - name: Build universal Release app
         run: |

@@ -1,59 +1,106 @@
 #!/bin/bash
 set -euo pipefail
 
-version=8.1.4
+ffmpeg_version=8.1.4
 # SHA-256 of the archive verified with the FFmpeg release signing key.
-sha256=8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac
-archive_name="ffmpeg-$version.tar.xz"
-source_url="https://ffmpeg.org/releases/$archive_name"
+ffmpeg_sha256=8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac
+dav1d_version=1.5.5
+# SHA-256 published alongside the official VideoLAN source archive.
+dav1d_sha256=ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e
 
 output="${1:-build/ffmpeg}"
 if (( $# > 0 )); then shift; fi
 if (( $# == 0 )); then set -- arm64 x86_64; fi
 architectures=("$@")
+dependencies=(meson ninja pkg-config)
 for architecture in "${architectures[@]}"; do
   case "$architecture" in
-    arm64|x86_64) ;;
+    arm64) ;;
+    x86_64) dependencies+=(nasm) ;;
     *) printf 'Unsupported macOS architecture: %s\n' "$architecture" >&2; exit 1 ;;
   esac
+done
+for dependency in "${dependencies[@]}"; do
+  if ! command -v "$dependency" >/dev/null; then
+    printf 'Missing build tool: %s. Install Meson, Ninja, pkgconf, and NASM (for Intel builds).\n' "$dependency" >&2
+    exit 1
+  fi
 done
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/phoenix-ffmpeg.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-archive="$work/$archive_name"
 script_dir=$(cd "$(dirname "$0")" && pwd)
-if [[ -f "$script_dir/$archive_name" ]]; then
-  cp "$script_dir/$archive_name" "$archive"
-elif [[ -f "$output/Resources/FFmpeg/$archive_name" ]]; then
-  cp "$output/Resources/FFmpeg/$archive_name" "$archive"
-else
-  curl --proto '=https' --fail --location --silent --show-error --retry 3 \
-    --connect-timeout 15 --max-time 180 --output "$archive" "$source_url"
-fi
-printf '%s  %s\n' "$sha256" "$archive" | shasum -a 256 --check
-tar -xJf "$archive" -C "$work"
-source_dir="$work/ffmpeg-$version"
+
+fetch_source() {
+  local url="$1" sha256="$2" name archive
+  name="${url##*/}"
+  archive="$work/$name"
+  if [[ -f "$script_dir/$name" ]]; then
+    cp "$script_dir/$name" "$archive"
+  elif [[ -f "$output/Resources/FFmpeg/$name" ]]; then
+    cp "$output/Resources/FFmpeg/$name" "$archive"
+  else
+    curl --proto '=https' --fail --location --silent --show-error --retry 3 \
+      --connect-timeout 15 --max-time 180 --output "$archive" "$url"
+  fi
+  printf '%s  %s\n' "$sha256" "$archive" | shasum -a 256 --check
+  tar -xJf "$archive" -C "$work"
+}
+
+fetch_source "https://ffmpeg.org/releases/ffmpeg-$ffmpeg_version.tar.xz" "$ffmpeg_sha256"
+fetch_source "https://downloads.videolan.org/pub/videolan/dav1d/$dav1d_version/dav1d-$dav1d_version.tar.xz" "$dav1d_sha256"
+ffmpeg_source="$work/ffmpeg-$ffmpeg_version"
+dav1d_source="$work/dav1d-$dav1d_version"
 
 SDKROOT=$(xcrun --sdk macosx --show-sdk-path)
 export SDKROOT
 export MACOSX_DEPLOYMENT_TARGET=11.5
 workers=$(sysctl -n hw.logicalcpu 2>/dev/null || printf '4\n')
-decoders=av1,dnxhd,dvvideo,ffv1,h264,hevc,huffyuv,mjpeg,mpeg1video,mpeg2video,mpeg4,msmpeg4v1,msmpeg4v2,msmpeg4v3,prores,rawvideo,rv10,rv20,rv30,rv40,snow,theora,vc1,vp6,vp6a,vp6f,vp8,vp9,vvc,wmv1,wmv2,wmv3
+decoders=dnxhd,dvvideo,ffv1,h264,hevc,huffyuv,libdav1d,mjpeg,mpeg1video,mpeg2video,mpeg4,msmpeg4v1,msmpeg4v2,msmpeg4v3,prores,rawvideo,rv10,rv20,rv30,rv40,snow,theora,vc1,vp6,vp6a,vp6f,vp8,vp9,vvc,wmv1,wmv2,wmv3
 parsers=av1,dnxhd,h264,hevc,mjpeg,mpeg4video,mpegvideo,vc1,vp8,vp9,vvc
 filters=fps,format,hflip,scale,setsar,transpose,vflip
 
 for architecture in "${architectures[@]}"; do
+  cpu_family="$architecture"
+  if [[ "$architecture" == arm64 ]]; then cpu_family=aarch64; fi
+  platform="$work/$architecture.ini"
+  cat > "$platform" <<EOF
+[binaries]
+c = ['xcrun', '--sdk', 'macosx', 'clang']
+ar = ['xcrun', '--sdk', 'macosx', 'ar']
+strip = ['xcrun', '--sdk', 'macosx', 'strip']
+
+[host_machine]
+system = 'darwin'
+cpu_family = '$cpu_family'
+cpu = '$cpu_family'
+endian = 'little'
+
+[built-in options]
+c_args = ['-arch', '$architecture', '-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET']
+c_link_args = ['-arch', '$architecture', '-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET']
+EOF
+  dav1d_build="$work/dav1d-build-$architecture"
+  dav1d_prefix="$work/dav1d-install-$architecture"
+  meson setup --cross-file "$platform" --buildtype release --default-library static \
+    --prefix "$dav1d_prefix" --libdir lib -Denable_tools=false -Denable_tests=false \
+    "$dav1d_build" "$dav1d_source"
+  meson compile -C "$dav1d_build" -j "$workers"
+  meson install -C "$dav1d_build" --no-rebuild
+
   mkdir "$work/$architecture"
   (
     cd "$work/$architecture"
     flags="-arch $architecture -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
-    "$source_dir/configure" \
+    export PKG_CONFIG_PATH= PKG_CONFIG_LIBDIR="$dav1d_prefix/lib/pkgconfig"
+    "$ffmpeg_source/configure" \
       --target-os=darwin --arch="$architecture" --enable-cross-compile \
       --cc='xcrun --sdk macosx clang' \
       --extra-cflags="$flags" --extra-ldflags="$flags" \
       --disable-autodetect --disable-network --disable-everything \
       --disable-debug --disable-doc --disable-ffplay --disable-avdevice \
       --disable-x86asm --disable-shared --enable-static --enable-zlib \
+      --pkg-config-flags=--static --enable-libdav1d \
       --enable-protocol=file,pipe --enable-demuxer=matroska \
       --enable-decoder="$decoders" --enable-parser="$parsers" \
       --enable-encoder=rawvideo --enable-muxer=rawvideo \
@@ -75,5 +122,7 @@ for tool in ffmpeg ffprobe; do
   fi
 done
 
-cp "$archive" "$source_dir/COPYING.LGPLv2.1" "$source_dir/LICENSE.md" \
+cp "$work/ffmpeg-$ffmpeg_version.tar.xz" "$work/dav1d-$dav1d_version.tar.xz" \
+  "$ffmpeg_source/COPYING.LGPLv2.1" "$ffmpeg_source/LICENSE.md" \
   "$0" "$output/Resources/FFmpeg/"
+cp "$dav1d_source/COPYING" "$output/Resources/FFmpeg/dav1d-COPYING"
