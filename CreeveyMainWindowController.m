@@ -637,6 +637,10 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 	[imageCacheQueueLock unlockWithCondition:0];
 }
 
+- (IBAction)regenerateVideoThumbnailGIFs:(id)sender {
+	[imgMatrix regenerateVideoThumbnailGIFs];
+}
+
 - (void)refreshVideoThumbnails {
 	if (!imageCacheQueueRunning) return;
 	[imgMatrix resetVideoPreview];

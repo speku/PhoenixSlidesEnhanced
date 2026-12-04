@@ -103,7 +103,27 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
 - (NSView *)hitTest:(NSPoint)point { return nil; }
 @end
 
+@interface DYVisibleVideoGIF : NSObject
+@property (nonatomic, copy) NSString *path;
+@property (nonatomic) NSRect rect;
+@property (nonatomic) NSSize regenerationSize;
+@property (nonatomic) BOOL failed;
+@property (nonatomic, strong) DYThumbnailVideoFrameView *view;
+@end
+
+@implementation DYVisibleVideoGIF
+@end
+
 static void *VideoPreviewStatusContext = &VideoPreviewStatusContext;
+static void *VideoGIFSettingsContext = &VideoGIFSettingsContext;
+
+static NSArray<NSString *> *VideoGIFSettingsPaths(void) {
+	return @[@"values.videoThumbnailAutoplay", @"values.videoThumbnailGIFDuration", @"values.videoThumbnailGIFFrameRate"];
+}
+
+static BOOL VideoGIFAutoplayEnabled(void) {
+	return [NSUserDefaults.standardUserDefaults boolForKey:@"videoThumbnailAutoplay"];
+}
 
 static NSEventModifierFlags VideoScrubModifier(void) {
 	NSEventModifierFlags modifier = [NSUserDefaults.standardUserDefaults integerForKey:@"videoThumbnailScrubModifier"];
@@ -158,6 +178,11 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	AVPlayer *_videoPreviewPlayer;
 	DYVideoFrameStream *_videoPreviewFrameStream;
 	NSView *_videoPreviewView;
+	NSMutableDictionary<NSString *, DYVisibleVideoGIF *> *_visibleVideoGIFs;
+	DYVideoFrameStream *_videoGIFRequest;
+	NSString *_videoGIFRequestFilename;
+	NSUInteger _videoGIFRequestGeneration;
+	BOOL _videoGIFRefreshScheduled;
 }
 @synthesize delegate, loadingImage;
 
@@ -251,6 +276,9 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 															  forKeyPath:@"values.DYWrappingMatrixBgColor"
 																 options:NSKeyValueObservingOptionNew
 																 context:NULL];
+	for (NSString *keyPath in VideoGIFSettingsPaths())
+		[NSUserDefaultsController.sharedUserDefaultsController addObserver:self forKeyPath:keyPath
+																	  options:0 context:VideoGIFSettingsContext];
 	_respondsToLoadImageForFile = [delegate respondsToSelector:@selector(wrappingMatrixWantsImageForFile:atIndex:)];
 	_respondsToSelectionDidChange = [delegate respondsToSelector:@selector(wrappingMatrixSelectionDidChange:)];
 	_appDelegate = NSApp.delegate;
@@ -291,6 +319,12 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 			else if (object == item && item.status == AVPlayerItemStatusReadyToPlay)
 				[matrix seekVideoPreview];
 		});
+	} else if (context == VideoGIFSettingsContext) {
+		__weak typeof(self) weakSelf = self;
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[weakSelf clearVideoThumbnailGIFs];
+			[weakSelf scheduleVideoGIFRefresh];
+		});
 	} else if ([keyPath isEqual:@"values.DYWrappingMatrixMaxCellWidth"]) {
 		self.maxCellWidth = [NSUserDefaults.standardUserDefaults integerForKey:@"DYWrappingMatrixMaxCellWidth"];
 	} else if ([keyPath isEqualToString:@"values.DYWrappingMatrixBgColor"]) {
@@ -300,6 +334,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 }
 
 - (void)dealloc {
+	[_videoGIFRequest cancel];
 	if (_videoScrubModifierMonitor) [NSEvent removeMonitor:_videoScrubModifierMonitor];
 	[_videoPreviewFrameStream cancel];
 	[_videoPreviewPlayer removeObserver:self forKeyPath:@"status" context:VideoPreviewStatusContext];
@@ -307,6 +342,8 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	NSUserDefaultsController *u = NSUserDefaultsController.sharedUserDefaultsController;
 	[u removeObserver:self forKeyPath:@"values.DYWrappingMatrixMaxCellWidth"];
 	[u removeObserver:self forKeyPath:@"values.DYWrappingMatrixBgColor"];
+	for (NSString *keyPath in VideoGIFSettingsPaths())
+		[u removeObserver:self forKeyPath:keyPath context:VideoGIFSettingsContext];
 	[NSNotificationCenter.defaultCenter removeObserver:self];
 }
 
@@ -329,7 +366,9 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	if (self.window != newWindow) {
 		_videoMouseDownEvent = nil;
 		[self stopVideoPreview];
+		[self clearVideoThumbnailGIFs];
 		[NSNotificationCenter.defaultCenter removeObserver:self name:NSWindowDidResignKeyNotification object:self.window];
+		[NSNotificationCenter.defaultCenter removeObserver:self name:NSWindowDidChangeOcclusionStateNotification object:self.window];
 		[NSNotificationCenter.defaultCenter removeObserver:self name:NSViewBoundsDidChangeNotification object:self.enclosingScrollView.contentView];
 	}
 	[super viewWillMoveToWindow:newWindow];
@@ -340,18 +379,27 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	if (!self.window) return;
 	[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(videoPreviewWindowDidResignKey:)
 												 name:NSWindowDidResignKeyNotification object:self.window];
+	[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(videoGIFWindowVisibilityDidChange:)
+												 name:NSWindowDidChangeOcclusionStateNotification object:self.window];
 	NSClipView *clipView = self.enclosingScrollView.contentView;
 	if (clipView) {
 		clipView.postsBoundsChangedNotifications = YES;
 		[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(videoPreviewClipViewDidScroll:)
 													 name:NSViewBoundsDidChangeNotification object:clipView];
 	}
+	[self scheduleVideoGIFRefresh];
 }
 
 - (void)viewDidHide {
 	[super viewDidHide];
 	_videoMouseDownEvent = nil;
 	[self stopVideoPreview];
+	[self clearVideoThumbnailGIFs];
+}
+
+- (void)viewDidUnhide {
+	[super viewDidUnhide];
+	[self scheduleVideoGIFRefresh];
 }
 
 - (void)videoPreviewWindowDidResignKey:(NSNotification *)notification {
@@ -361,6 +409,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 
 - (void)videoPreviewClipViewDidScroll:(NSNotification *)notification {
 	[self refreshVideoPreviewGeometry];
+	[self scheduleVideoGIFRefresh];
 }
 
 - (NSString *)videoPathForIndex:(NSUInteger)index {
@@ -377,6 +426,139 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	return index < numCells && NSPointInRect(point, self.visibleRect) &&
 		NSPointInRect(point, [self imageRectForIndex:index]);
 }
+
+#pragma mark video thumbnail autoplay
+
+- (BOOL)canShowVideoGIFs {
+	NSWindow *window = self.window;
+	return VideoGIFAutoplayEnabled() && window.visible && !window.miniaturized &&
+		(window.occlusionState & NSWindowOcclusionStateVisible) && !self.hiddenOrHasHiddenAncestor;
+}
+
+- (void)videoGIFWindowVisibilityDidChange:(NSNotification *)notification {
+	if ([self canShowVideoGIFs]) [self scheduleVideoGIFRefresh];
+	else [self clearVideoThumbnailGIFs];
+}
+
+- (void)scheduleVideoGIFRefresh {
+	if (_videoGIFRefreshScheduled || !VideoGIFAutoplayEnabled()) return;
+	_videoGIFRefreshScheduled = YES;
+	__weak typeof(self) weakSelf = self;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		DYWrappingMatrix *matrix = weakSelf;
+		if (!matrix) return;
+		matrix->_videoGIFRefreshScheduled = NO;
+		[matrix refreshVisibleVideoGIFsRegenerating:NO];
+	});
+}
+
+- (void)cancelVideoGIFRequest {
+	++_videoGIFRequestGeneration;
+	[_videoGIFRequest cancel];
+	_videoGIFRequest = nil;
+	_videoGIFRequestFilename = nil;
+}
+
+- (void)removeVideoGIFForFilename:(NSString *)filename {
+	DYVisibleVideoGIF *entry = _visibleVideoGIFs[filename];
+	entry.view.animates = NO;
+	[entry.view removeFromSuperview];
+	if ([_videoGIFRequestFilename isEqualToString:filename]) [self cancelVideoGIFRequest];
+	[_visibleVideoGIFs removeObjectForKey:filename];
+}
+
+- (void)clearVideoThumbnailGIFs {
+	[self cancelVideoGIFRequest];
+	for (NSString *filename in _visibleVideoGIFs.allKeys) [self removeVideoGIFForFilename:filename];
+	_visibleVideoGIFs = nil;
+}
+
+- (void)updateVideoGIFVisibilityForFilename:(NSString *)filename {
+	DYThumbnailVideoFrameView *view = _visibleVideoGIFs[filename].view;
+	if (!view) return;
+	BOOL showsLivePreview = _videoPreviewView && [_videoPreviewFilename isEqualToString:filename];
+	view.hidden = showsLivePreview;
+	if (view.animates == showsLivePreview) view.animates = !showsLivePreview;
+}
+
+- (void)requestVideoGIFForFilename:(NSString *)filename entry:(DYVisibleVideoGIF *)entry {
+	BOOL regenerate = !NSEqualSizes(entry.regenerationSize, NSZeroSize);
+	NSSize size = regenerate ? entry.regenerationSize : entry.rect.size;
+	NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+	NSInteger duration = [defaults integerForKey:@"videoThumbnailGIFDuration"];
+	NSInteger rate = [defaults integerForKey:@"videoThumbnailGIFFrameRate"];
+	NSUInteger generation = ++_videoGIFRequestGeneration;
+	_videoGIFRequestFilename = filename;
+	__weak typeof(self) weakSelf = self;
+	_videoGIFRequest = DYRequestVideoThumbnailGIF(entry.path, size, duration ?: 10, rate ?: 1, regenerate, ^(NSURL *url) {
+		DYWrappingMatrix *matrix = weakSelf;
+		if (!matrix || generation != matrix->_videoGIFRequestGeneration) return;
+		matrix->_videoGIFRequest = nil;
+		matrix->_videoGIFRequestFilename = nil;
+		entry.regenerationSize = NSZeroSize;
+		if ([matrix canShowVideoGIFs] && NSIntersectsRect(entry.rect, matrix.visibleRect)) {
+			NSImage *image = url ? [[NSImage alloc] initWithContentsOfURL:url] : nil;
+			entry.failed = image == nil;
+			if (image) {
+				if (!entry.view) {
+					entry.view = [[DYThumbnailVideoFrameView alloc] initWithFrame:entry.rect];
+					entry.view.imageScaling = NSImageScaleProportionallyUpOrDown;
+					[matrix addSubview:entry.view positioned:NSWindowBelow relativeTo:nil];
+				}
+				entry.view.image = image;
+				[matrix updateVideoGIFVisibilityForFilename:filename];
+			}
+		}
+		[matrix scheduleVideoGIFRefresh];
+	});
+}
+
+- (void)refreshVisibleVideoGIFsRegenerating:(BOOL)regenerate {
+	NSRect visible = self.visibleRect;
+	if (![self canShowVideoGIFs] || numCells == 0 || area_h <= 0 || NSIsEmptyRect(visible)) {
+		[self clearVideoThumbnailGIFs];
+		return;
+	}
+	if (regenerate) [self cancelVideoGIFRequest];
+	if (!_visibleVideoGIFs) _visibleVideoGIFs = [NSMutableDictionary dictionary];
+	NSMutableSet<NSString *> *visibleFilenames = [NSMutableSet set];
+	// Consult only the rows intersecting the scroll view.
+	NSUInteger first = (NSUInteger)(MAX(0, NSMinY(visible)) / area_h) * numCols;
+	NSUInteger end = MIN(numCells, (NSUInteger)ceil(MAX(0, NSMaxY(visible)) / area_h) * numCols);
+	NSString *nextFilename;
+	for (NSUInteger index = first; index < end; ++index) {
+		if (images[index] == loadingImage) continue;
+		NSRect rect = [self imageRectForIndex:index];
+		if (!NSIntersectsRect(rect, visible)) continue;
+		NSString *filename = filenames[index];
+		[visibleFilenames addObject:filename];
+		DYVisibleVideoGIF *entry = _visibleVideoGIFs[filename];
+		if (!entry) {
+			entry = [[DYVisibleVideoGIF alloc] init];
+			entry.path = [self videoPathForIndex:index];
+			_visibleVideoGIFs[filename] = entry;
+		}
+		if (!entry.path) continue;
+		entry.rect = rect;
+		entry.view.frame = rect;
+		if (regenerate) {
+			entry.regenerationSize = rect.size;
+			entry.failed = NO;
+		}
+		if (!nextFilename && !entry.failed && (!entry.view || !NSEqualSizes(entry.regenerationSize, NSZeroSize)))
+			nextFilename = filename;
+	}
+	for (NSString *filename in _visibleVideoGIFs.allKeys)
+		if (![visibleFilenames containsObject:filename]) [self removeVideoGIFForFilename:filename];
+	if (!_videoGIFRequest && nextFilename)
+		[self requestVideoGIFForFilename:nextFilename entry:_visibleVideoGIFs[nextFilename]];
+}
+
+- (void)regenerateVideoThumbnailGIFs {
+	[self refreshVisibleVideoGIFsRegenerating:YES];
+}
+
+#pragma mark interactive video previews
 
 - (BOOL)isPreviewingVideoAtIndex:(NSUInteger)index resolvedPath:(NSString *)path {
 	return _videoPreviewIndex == index && [_videoPreviewFilename isEqualToString:filenames[index]] &&
@@ -530,6 +712,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 		view.imageScaling = NSImageScaleProportionallyUpOrDown;
 		_videoPreviewView = view;
 		[self addSubview:view];
+		[self updateVideoGIFVisibilityForFilename:_videoPreviewFilename];
 	}
 	NSSize pixelSize = NSMakeSize(CGImageGetWidth(frame), CGImageGetHeight(frame));
 	view.image = [[NSImage alloc] initWithCGImage:frame size:[self convertSizeFromBacking:pixelSize]];
@@ -573,6 +756,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 		view.playerLayer.player = _videoPreviewPlayer;
 		_videoPreviewView = view;
 		[self addSubview:view];
+		[self updateVideoGIFVisibilityForFilename:_videoPreviewFilename];
 		// A playable item can still have no video frames the native layer can display.
 		__weak typeof(self) weakSelf = self;
 		__weak AVPlayerLayer *weakLayer = view.playerLayer;
@@ -591,6 +775,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	if (!_videoPreviewPlayer) return;
 	[self cancelPendingVideoSeek];
 	[self stopNativeVideoPreview];
+	[self updateVideoGIFVisibilityForFilename:_videoPreviewFilename];
 	[self startVideoFrameStreamForPath:_videoPreviewPath];
 }
 
@@ -609,6 +794,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 
 - (void)stopVideoPreview {
 	if (!_videoPreviewFilename) return;
+	NSString *filename = _videoPreviewFilename;
 	[self stopMonitoringVideoScrubModifier];
 	[self cancelPendingVideoSeek];
 	_videoPreviewScrubbing = NO;
@@ -618,6 +804,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	_videoPreviewPath = nil;
 	[_videoPreviewView removeFromSuperview];
 	_videoPreviewView = nil;
+	[self updateVideoGIFVisibilityForFilename:filename];
 }
 
 - (void)refreshVideoPreviewGeometry {
@@ -1029,6 +1216,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	}
 	[self calculateCellSizes];
 	[self refreshVideoPreviewGeometry];
+	[self scheduleVideoGIFRefresh];
 	NSSize mySize = myFrame.size;
 	NSUInteger numRows = numCells == 0 ? 0 : (numCells-1)/numCols + 1;
 	float h = MAX(floorf(numRows*area_h), [[self superview] frame].size.height);
@@ -1079,6 +1267,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 				if (newImage) {
 					images[i] = newImage;
 					img = newImage;
+					[self scheduleVideoGIFRefresh];
 				} else {
 					[requestedFilenames addObject:filename];
 				}
@@ -1354,14 +1543,17 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	if (reload) {
 		theImage = loadingImage;
 		if ([_videoCandidateFilename isEqualToString:s]) _videoCandidateFilename = nil;
+		[self removeVideoGIFForFilename:s];
 	}
 	BOOL changed = images[i] != theImage;
 	if (changed) {
 		images[i] = theImage;
 		if (_videoPreviewIndex == i && theImage != loadingImage) [self refreshVideoPreviewGeometry];
 	}
-	if (changed || reload)
+	if (changed || reload) {
 		[self setNeedsDisplayInRect:[self cellnum2rect:i]];
+		[self scheduleVideoGIFRefresh];
+	}
 	return changed;
 }
 
@@ -1398,6 +1590,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 
 - (void)removeAllImages {
 	[self stopVideoPreview];
+	[self clearVideoThumbnailGIFs];
 	_videoCandidateFilename = nil;
 	_videoCandidatePath = nil;
 	numCells = 0;
@@ -1431,6 +1624,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	[images moveObjectAtIndex:fromIdx toIndex:toIdx];
 	[filenames moveObjectAtIndex:fromIdx toIndex:toIdx];
 	[self refreshVideoPreviewGeometry];
+	[self scheduleVideoGIFRefresh];
 	BOOL selected = [selectedIndexes containsIndex:fromIdx];
 	[selectedIndexes shiftIndexesStartingAtIndex:fromIdx+1 by:-1];
 	[selectedIndexes shiftIndexesStartingAtIndex:toIdx by:1];
@@ -1446,9 +1640,11 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 }
 - (void)changeBase:(NSString *)basePath toPath:(NSString *)newBase {
 	[self stopVideoPreview];
+	[self clearVideoThumbnailGIFs];
 	_videoCandidateFilename = nil;
 	_videoCandidatePath = nil;
 	[filenames changeBase:basePath toPath:newBase];
+	[self scheduleVideoGIFRefresh];
 }
 
 

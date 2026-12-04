@@ -17,6 +17,12 @@ CGImageRef _Nullable DYCreateVideoPoster(NSString *resolvedPath, double fraction
 DYVideoFrameStream *DYRequestVideoFrame(NSString *resolvedPath, double fraction, NSSize maximumSize,
 										void (^completion)(CGImageRef _Nullable frame));
 
+// Reuses the cached animation across thumbnail sizes unless regenerate is set.
+// Non-canceled requests complete on the main queue with a local GIF URL or nil.
+DYVideoFrameStream *DYRequestVideoThumbnailGIF(NSString *resolvedPath, NSSize maximumSize,
+											  NSInteger durationSeconds, NSInteger framesPerSecond, BOOL regenerate,
+											  void (^completion)(NSURL * _Nullable gifURL));
+
 // The frame is borrowed during the callback, which runs on the main queue.
 DYVideoFrameStream *DYStartVideoFrameStream(NSString *resolvedPath, double fraction,
 										   NSSize maximumSize, void (^frameHandler)(CGImageRef frame));

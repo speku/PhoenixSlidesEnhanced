@@ -144,30 +144,54 @@ DQ
                                             <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
                                         </textFieldCell>
                                     </textField>
-                                    <slider verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="430">
-                                        <rect key="frame" x="346" y="0.0" width="116" height="20"/>
-                                        <constraints>
-                                            <constraint firstAttribute="width" constant="112" id="5Kg-J7-3p7"/>
-                                        </constraints>
-                                        <sliderCell key="cell" controlSize="small" continuous="YES" alignment="left" minValue="40" maxValue="320" doubleValue="82.680411338806152" tickMarkPosition="below" sliderType="linear" id="519">
-                                            <font key="font" metaFont="smallSystem"/>
-                                        </sliderCell>
-                                        <connections>
-                                            <binding destination="431" name="value" keyPath="selection.cellWidth" previousBinding="442" id="443"/>
-                                            <binding destination="431" name="maxValue" keyPath="selection.maxCellWidth" id="438"/>
-                                            <binding destination="431" name="minValue" keyPath="selection.minCellWidth" previousBinding="438" id="442"/>
-                                        </connections>
-                                    </slider>
+                                    <stackView distribution="fill" orientation="horizontal" alignment="centerY" spacing="8" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="VAP-bar-Stk">
+                                        <rect key="frame" x="348" y="0.0" width="112" height="20"/>
+                                        <subviews>
+                                            <button hidden="YES" toolTip="Regenerate GIFs for visible videos at the current thumbnail size." horizontalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="VAP-reg-Ctl">
+                                                <rect key="frame" x="0.0" y="0.0" width="107" height="20"/>
+                                                <buttonCell key="cell" type="push" title="Regenerate GIFs" bezelStyle="rounded" alignment="center" controlSize="small" borderStyle="border" inset="2" id="VAP-reg-Cel">
+                                                    <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                                                    <font key="font" metaFont="smallSystem"/>
+                                                </buttonCell>
+                                                <connections>
+                                                    <action selector="regenerateVideoThumbnailGIFs:" target="-2" id="VAP-reg-Act"/>
+                                                    <binding destination="VAP-ud-Ctl" name="hidden" keyPath="values.videoThumbnailAutoplay" id="VAP-reg-Hid">
+                                                        <dictionary key="options">
+                                                            <string key="NSValueTransformerName">NSNegateBoolean</string>
+                                                        </dictionary>
+                                                    </binding>
+                                                </connections>
+                                            </button>
+                                            <slider verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="430">
+                                                <rect key="frame" x="0.0" y="0.0" width="112" height="20"/>
+                                                <constraints>
+                                                    <constraint firstAttribute="width" constant="112" id="5Kg-J7-3p7"/>
+                                                </constraints>
+                                                <sliderCell key="cell" controlSize="small" continuous="YES" alignment="left" minValue="40" maxValue="320" doubleValue="82.680411338806152" tickMarkPosition="below" sliderType="linear" id="519">
+                                                    <font key="font" metaFont="smallSystem"/>
+                                                </sliderCell>
+                                                <connections>
+                                                    <binding destination="431" name="value" keyPath="selection.cellWidth" previousBinding="442" id="443"/>
+                                                    <binding destination="431" name="maxValue" keyPath="selection.maxCellWidth" id="438"/>
+                                                    <binding destination="431" name="minValue" keyPath="selection.minCellWidth" previousBinding="438" id="442"/>
+                                                </connections>
+                                            </slider>
+                                        </subviews>
+                                        <visibilityPriorities>
+                                            <integer value="1000"/>
+                                            <integer value="1000"/>
+                                        </visibilityPriorities>
+                                    </stackView>
                                 </subviews>
                                 <constraints>
                                     <constraint firstAttribute="trailing" secondItem="371" secondAttribute="trailing" id="Nay-cs-1se"/>
                                     <constraint firstItem="422" firstAttribute="leading" secondItem="363" secondAttribute="leading" constant="8" id="OJu-4d-tMM"/>
                                     <constraint firstAttribute="bottom" secondItem="422" secondAttribute="bottom" constant="3" id="X6m-CP-Vsk"/>
-                                    <constraint firstItem="430" firstAttribute="leading" secondItem="422" secondAttribute="trailing" constant="7" id="XJQ-RP-W59"/>
-                                    <constraint firstAttribute="trailing" secondItem="430" secondAttribute="trailing" constant="20" id="a7q-Tx-L0U"/>
+                                    <constraint firstItem="VAP-bar-Stk" firstAttribute="leading" secondItem="422" secondAttribute="trailing" constant="7" id="XJQ-RP-W59"/>
+                                    <constraint firstAttribute="trailing" secondItem="VAP-bar-Stk" secondAttribute="trailing" constant="20" id="a7q-Tx-L0U"/>
                                     <constraint firstItem="371" firstAttribute="top" secondItem="363" secondAttribute="top" id="aoF-uC-aGb"/>
                                     <constraint firstItem="371" firstAttribute="leading" secondItem="363" secondAttribute="leading" id="opv-cq-uaC"/>
-                                    <constraint firstItem="430" firstAttribute="centerY" secondItem="422" secondAttribute="centerY" id="t0U-lR-dbi"/>
+                                    <constraint firstItem="VAP-bar-Stk" firstAttribute="centerY" secondItem="422" secondAttribute="centerY" id="t0U-lR-dbi"/>
                                     <constraint firstItem="422" firstAttribute="top" secondItem="371" secondAttribute="bottom" constant="1" id="y98-FQ-8uN"/>
                                 </constraints>
                             </view>
@@ -206,5 +230,6 @@ DQ
                 <outlet property="content" destination="372" id="432"/>
             </connections>
         </objectController>
+        <userDefaultsController representsSharedInstance="YES" id="VAP-ud-Ctl" userLabel="Shared Defaults"/>
     </objects>
 </document>

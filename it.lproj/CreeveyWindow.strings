@@ -16,3 +16,9 @@
 
 /* Class = "NSTextFieldCell"; placeholderString = "No images selected"; ObjectID = "518"; */
 "518.placeholderString" = "No images selected";
+
+/* Class = "NSButton"; ibShadowedToolTip = "Regenerate GIFs for visible videos at the current thumbnail size."; ObjectID = "VAP-reg-Ctl"; */
+"VAP-reg-Ctl.ibShadowedToolTip" = "Rigenera le GIF dei video visibili con le dimensioni attuali delle miniature.";
+
+/* Class = "NSButtonCell"; title = "Regenerate GIFs"; ObjectID = "VAP-reg-Cel"; */
+"VAP-reg-Cel.title" = "Rigenera GIF";

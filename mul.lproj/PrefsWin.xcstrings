@@ -1621,6 +1621,132 @@
         }
       }
     },
+    "VAP-dl-Cel.title" : {
+      "comment" : "Class = \"NSTextFieldCell\"; title = \"GIF duration (seconds)\"; ObjectID = \"VAP-dl-Cel\";",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GIF-Dauer (Sekunden)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "GIF duration (seconds)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duración del GIF (s)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durée du GIF (s)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durata GIF (secondi)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GIF 長度（秒）"
+          }
+        }
+      }
+    },
+    "VAP-fl-Cel.title" : {
+      "comment" : "Class = \"NSTextFieldCell\"; title = \"Frames per second\"; ObjectID = \"VAP-fl-Cel\";",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilder pro Sekunde"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Frames per second"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotogramas por segundo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Images par seconde"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotogrammi al secondo"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每秒影格數"
+          }
+        }
+      }
+    },
+    "VAP-on-Cel.title" : {
+      "comment" : "Class = \"NSButtonCell\"; title = \"Autoplay video thumbnails as GIFs\"; ObjectID = \"VAP-on-Cel\";",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videominiaturen automatisch als GIFs abspielen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Autoplay video thumbnails as GIFs"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reproducir miniaturas de vídeo como GIF automáticamente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire automatiquement les vignettes vidéo en GIF"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riproduci automaticamente le miniature dei video come GIF"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以 GIF 自動播放影片縮圖"
+          }
+        }
+      }
+    },
     "VSM-it-Cmd.title" : {
       "comment" : "Class = \"NSMenuItem\"; title = \"Command ⌘\"; ObjectID = \"VSM-it-Cmd\";",
       "extractionState" : "extracted_with_value",

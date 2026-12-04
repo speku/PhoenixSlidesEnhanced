@@ -1,12 +1,17 @@
 #import "DYVideoPreview.h"
+#include <CommonCrypto/CommonDigest.h>
 #include <errno.h>
 #include <stdatomic.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+@import AVFoundation;
+@import ImageIO;
 @import VideoToolbox;
 
 static const int PreviewFrameRate = 24;
+static const NSUInteger VideoThumbnailGIFCacheLimit = 256 * 1024 * 1024;
+static NSString * const VideoThumbnailGIFType = @"com.compuserve.gif";
 
 BOOL DYVideoUsesFrameStreamByDefault(NSString *resolvedPath) {
 	NSString *extension = resolvedPath.pathExtension.lowercaseString;
@@ -196,13 +201,17 @@ static DYVideoPreviewInfo *LoadVideoInfo(NSString *path, DYVideoFrameStream *str
 	return info;
 }
 
+static NSSize VideoMaximumSize(NSSize size) {
+	if (!isfinite(size.width) || !isfinite(size.height) || size.width <= 0 || size.height <= 0)
+		return NSMakeSize(160, 120);
+	return NSMakeSize(MIN(size.width, 2048), MIN(size.height, 2048));
+}
+
 static NSSize FrameSize(NSSize pixelSize, NSSize maximumSize) {
 	if (!isfinite(pixelSize.width) || !isfinite(pixelSize.height) || pixelSize.width <= 0 || pixelSize.height <= 0)
 		return NSZeroSize;
-	if (!isfinite(maximumSize.width) || !isfinite(maximumSize.height) || maximumSize.width <= 0 || maximumSize.height <= 0)
-		maximumSize = NSMakeSize(160, 120);
-	double scale = MIN(1, MIN(MIN(maximumSize.width, 2048) / pixelSize.width,
-							  MIN(maximumSize.height, 2048) / pixelSize.height));
+	maximumSize = VideoMaximumSize(maximumSize);
+	double scale = MIN(1, MIN(maximumSize.width / pixelSize.width, maximumSize.height / pixelSize.height));
 	return NSMakeSize(MAX(1, round(pixelSize.width * scale)), MAX(1, round(pixelSize.height * scale)));
 }
 
@@ -309,9 +318,8 @@ static double VideoSeekTime(DYVideoPreviewInfo *info, double fraction) {
 	return info->duration * MAX(0, MIN(1, fraction));
 }
 
-static NSData *ReadFrameAtFraction(NSString *path, DYVideoPreviewInfo *info, double fraction,
+static NSData *ReadFrameAtTime(NSString *path, DYVideoPreviewInfo *info, double startTime,
 									 NSSize size, DYVideoFrameStream *stream) {
-	double startTime = VideoSeekTime(info, fraction);
 	NSData *frame;
 	if (startTime < info->videoDuration)
 		frame = ReadPosterWithFallback(path, info, startTime, size, NO, stream);
@@ -327,7 +335,7 @@ CGImageRef DYCreateVideoPoster(NSString *path, double fraction, NSSize maximumSi
 	NSSize size = FrameSize(*outPixelSize, maximumSize);
 	if (NSEqualSizes(size, NSZeroSize)) return NULL;
 
-	NSData *frame = ReadFrameAtFraction(path, info, fraction, size, nil);
+	NSData *frame = ReadFrameAtTime(path, info, VideoSeekTime(info, fraction), size, nil);
 	return frame ? CreateFrameImage(frame, size) : NULL;
 }
 
@@ -347,13 +355,305 @@ DYVideoFrameStream *DYRequestVideoFrame(NSString *path, double fraction, NSSize 
 		DYVideoPreviewInfo *info = LoadVideoInfo(path, stream);
 		if (stream.isCancelled) return;
 		NSSize size = info ? FrameSize(info->pixelSize, maximumSize) : NSZeroSize;
-		NSData *data = NSEqualSizes(size, NSZeroSize) ? nil : ReadFrameAtFraction(path, info, fraction, size, stream);
+		NSData *data = NSEqualSizes(size, NSZeroSize) ? nil : ReadFrameAtTime(path, info, VideoSeekTime(info, fraction), size, stream);
 		if (stream.isCancelled) return;
 		CGImageRef frame = data ? CreateFrameImage(data, size) : NULL;
 		dispatch_async(dispatch_get_main_queue(), ^{
 			if (!stream.isCancelled) completion(frame);
 			if (frame) CGImageRelease(frame);
 		});
+	});
+	return stream;
+}
+
+static NSURL *VideoThumbnailGIFCacheDirectory(void) {
+	NSURL *directory = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
+	directory = [directory URLByAppendingPathComponent:NSBundle.mainBundle.bundleIdentifier ?: @"net.blyt.phoenixslides"
+												 isDirectory:YES];
+	return [directory URLByAppendingPathComponent:@"Video Thumbnail GIFs" isDirectory:YES];
+}
+
+static NSURL *VideoThumbnailGIFCacheURL(NSURL *directory, NSString *fingerprint, NSInteger seconds, NSInteger fps) {
+	NSString *key = [NSString stringWithFormat:@"v1:%@:%ld:%ld", fingerprint, (long)seconds, (long)fps];
+	NSData *data = [key dataUsingEncoding:NSUTF8StringEncoding];
+	unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+	CC_SHA256(data.bytes, (CC_LONG)data.length, digest);
+	NSMutableString *name = [[NSMutableString alloc] initWithCapacity:2 * sizeof(digest) + 4];
+	for (NSUInteger i = 0; i < sizeof(digest); ++i) [name appendFormat:@"%02x", (unsigned int)digest[i]];
+	return [directory URLByAppendingPathComponent:[name stringByAppendingPathExtension:@"gif"] isDirectory:NO];
+}
+
+static BOOL IsCachedVideoThumbnailGIF(NSURL *url, NSUInteger frameCount) {
+	if (![NSFileManager.defaultManager fileExistsAtPath:url.path]) return NO;
+	CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+	if (!source) return NO;
+	BOOL valid = CGImageSourceGetStatus(source) == kCGImageStatusComplete && CGImageSourceGetCount(source) == frameCount &&
+		[(__bridge NSString *)CGImageSourceGetType(source) isEqualToString:VideoThumbnailGIFType];
+	CFRelease(source);
+	return valid;
+}
+
+static void TrimVideoThumbnailGIFCache(NSURL *directory, NSURL *newGIF) {
+	NSFileManager *manager = NSFileManager.defaultManager;
+	NSArray *keys = @[NSURLIsRegularFileKey, NSURLFileSizeKey, NSURLContentModificationDateKey];
+	NSArray<NSURL *> *files = [manager contentsOfDirectoryAtURL:directory includingPropertiesForKeys:keys options:0 error:NULL];
+	NSMutableArray<NSURL *> *GIFs = [[NSMutableArray alloc] init];
+	NSUInteger totalSize = 0;
+	NSDate *partialCutoff = [NSDate dateWithTimeIntervalSinceNow:-24 * 60 * 60];
+	for (NSURL *file in files) {
+		NSDictionary *values = [file resourceValuesForKeys:keys error:NULL];
+		if (![values[NSURLIsRegularFileKey] boolValue]) continue;
+		if ([file.pathExtension isEqualToString:@"gif"]) {
+			totalSize += [values[NSURLFileSizeKey] unsignedIntegerValue];
+			if (![file isEqual:newGIF]) [GIFs addObject:file];
+		} else if ([file.pathExtension isEqualToString:@"partial"] &&
+				   [values[NSURLContentModificationDateKey] compare:partialCutoff] == NSOrderedAscending) {
+			[manager removeItemAtURL:file error:NULL];
+		}
+	}
+	if (totalSize <= VideoThumbnailGIFCacheLimit) return;
+	[GIFs sortUsingComparator:^NSComparisonResult(NSURL *first, NSURL *second) {
+		NSDate *firstDate, *secondDate;
+		[first getResourceValue:&firstDate forKey:NSURLContentModificationDateKey error:NULL];
+		[second getResourceValue:&secondDate forKey:NSURLContentModificationDateKey error:NULL];
+		return [(firstDate ?: NSDate.distantPast) compare:(secondDate ?: NSDate.distantPast)];
+	}];
+	for (NSURL *file in GIFs) {
+		NSNumber *size;
+		[file getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
+		if ([manager removeItemAtURL:file error:NULL]) totalSize -= size.unsignedIntegerValue;
+		if (totalSize <= VideoThumbnailGIFCacheLimit) break;
+	}
+}
+
+static NSUInteger GIFWord(const uint8_t *bytes) {
+	return bytes[0] | ((NSUInteger)bytes[1] << 8);
+}
+
+static BOOL SkipGIFSubBlocks(const uint8_t *bytes, NSUInteger length, NSUInteger *offset) {
+	while (*offset < length) {
+		NSUInteger count = bytes[(*offset)++];
+		if (count == 0) return YES;
+		if (count > length - *offset) return NO;
+		*offset += count;
+	}
+	return NO;
+}
+
+static BOOL WriteGIFBytes(NSFileHandle *file, const void *bytes, NSUInteger length) {
+	return [file writeData:[NSData dataWithBytes:bytes length:length] error:NULL];
+}
+
+// ImageIO encodes each frame separately. Copy its compressed image and palette into a single
+// GIF89a stream so a long or high-resolution animation never retains every decoded frame.
+static BOOL AppendGIFFrame(NSFileHandle *file, NSData *encoded, NSUInteger delay, NSSize *screenSize) {
+	const uint8_t *bytes = encoded.bytes;
+	NSUInteger length = encoded.length, offset = 13;
+	if (length < offset || (memcmp(bytes, "GIF87a", 6) && memcmp(bytes, "GIF89a", 6))) return NO;
+	NSSize size = NSMakeSize(GIFWord(bytes + 6), GIFWord(bytes + 8));
+	if (!size.width || !size.height) return NO;
+
+	uint8_t paletteSizeBits = bytes[10] & 7;
+	NSRange palette = NSMakeRange(0, 0);
+	if (bytes[10] & 0x80) {
+		palette = NSMakeRange(offset, 3U << (paletteSizeBits + 1));
+		if (palette.length > length - offset) return NO;
+		offset += palette.length;
+	}
+
+	uint8_t transparencyFlag = 0, transparentIndex = 0;
+	while (length - offset >= 2 && bytes[offset] == 0x21) {
+		uint8_t label = bytes[offset + 1];
+		offset += 2;
+		if (label == 0xf9) {
+			if (length - offset < 6 || bytes[offset] != 4 || bytes[offset + 5] != 0) return NO;
+			transparencyFlag = bytes[offset + 1] & 1;
+			transparentIndex = bytes[offset + 4];
+		}
+		if (!SkipGIFSubBlocks(bytes, length, &offset)) return NO;
+	}
+
+	uint8_t descriptor[10];
+	if (length - offset < sizeof(descriptor) || bytes[offset] != 0x2c) return NO;
+	memcpy(descriptor, bytes + offset, sizeof(descriptor));
+	offset += sizeof(descriptor);
+	NSUInteger width = GIFWord(descriptor + 5), height = GIFWord(descriptor + 7);
+	if (!width || !height || GIFWord(descriptor + 1) + width > size.width || GIFWord(descriptor + 3) + height > size.height)
+		return NO;
+	if (descriptor[9] & 0x80) {
+		paletteSizeBits = descriptor[9] & 7;
+		palette = NSMakeRange(offset, 3U << (paletteSizeBits + 1));
+		if (palette.length > length - offset) return NO;
+		offset += palette.length;
+	}
+	if (!palette.length || (transparencyFlag && transparentIndex >= palette.length / 3)) return NO;
+	descriptor[9] = 0x80 | (descriptor[9] & 0x40) | paletteSizeBits;
+	NSUInteger raster = offset;
+	if (offset == length || bytes[offset] < 2 || bytes[offset] > 8) return NO;
+	++offset; // LZW minimum code size
+	if (!SkipGIFSubBlocks(bytes, length, &offset) || offset != length - 1 || bytes[offset] != 0x3b)
+		return NO;
+
+	if (NSEqualSizes(*screenSize, NSZeroSize)) {
+		uint8_t header[13];
+		memcpy(header, bytes, sizeof(header));
+		memcpy(header, "GIF89a", 6);
+		header[10] &= 0x77; // Palette is local to each frame.
+		header[11] = 0;
+		const uint8_t loop[] = {0x21, 0xff, 11, 'N', 'E', 'T', 'S', 'C', 'A', 'P', 'E', '2', '.', '0', 3, 1, 0, 0, 0};
+		if (!WriteGIFBytes(file, header, sizeof(header)) || !WriteGIFBytes(file, loop, sizeof(loop))) return NO;
+		*screenSize = size;
+	} else if (!NSEqualSizes(*screenSize, size)) {
+		return NO;
+	}
+
+	// Restore the background each frame so transparent regions do not retain earlier pixels.
+	const uint8_t control[] = {0x21, 0xf9, 4, 8 | transparencyFlag, delay & 0xff, delay >> 8, transparentIndex, 0};
+	return WriteGIFBytes(file, control, sizeof(control)) && WriteGIFBytes(file, descriptor, sizeof(descriptor)) &&
+		WriteGIFBytes(file, bytes + palette.location, palette.length) && WriteGIFBytes(file, bytes + raster, offset - raster);
+}
+
+static BOOL WriteVideoThumbnailGIF(NSURL *url, NSUInteger frameCount, NSInteger fps, DYVideoFrameStream *stream,
+								   CGImageRef (^copyFrame)(NSUInteger index)) {
+	if (![NSFileManager.defaultManager createFileAtPath:url.path contents:nil attributes:nil]) return NO;
+	NSFileHandle *file = [NSFileHandle fileHandleForWritingToURL:url error:NULL];
+	if (!file) return NO;
+	NSSize screenSize = NSZeroSize;
+	NSUInteger index = 0;
+	for (; index < frameCount && !stream.isCancelled; ++index) {
+		@autoreleasepool {
+			CGImageRef image = copyFrame(index);
+			if (!image) break;
+			NSMutableData *encoded = [[NSMutableData alloc] init];
+			CGImageDestinationRef destination = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)encoded,
+				(__bridge CFStringRef)VideoThumbnailGIFType, 1, NULL);
+			if (!destination) {
+				CGImageRelease(image);
+				break;
+			}
+			CGImageDestinationAddImage(destination, image, NULL);
+			BOOL encodedFrame = CGImageDestinationFinalize(destination);
+			CFRelease(destination);
+			CGImageRelease(image);
+			// Round cumulative centisecond boundaries to preserve the requested total duration.
+			NSUInteger start = (100 * index + fps / 2) / fps;
+			NSUInteger end = (100 * (index + 1) + fps / 2) / fps;
+			unsigned long long fileSize;
+			if (!encodedFrame || stream.isCancelled || !AppendGIFFrame(file, encoded, end - start, &screenSize) ||
+				![file getOffset:&fileSize error:NULL] || fileSize >= VideoThumbnailGIFCacheLimit)
+				break;
+		}
+	}
+	const uint8_t trailer = 0x3b;
+	BOOL written = index == frameCount && !stream.isCancelled && WriteGIFBytes(file, &trailer, sizeof(trailer));
+	return [file closeAndReturnError:NULL] && written;
+}
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+static BOOL WriteNativeVideoThumbnailGIF(NSURL *output, NSString *path, NSSize maximumSize,
+										  NSUInteger frameCount, NSInteger fps, DYVideoFrameStream *stream) {
+	AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path isDirectory:NO]
+		options:@{AVURLAssetPreferPreciseDurationAndTimingKey: @YES}];
+	AVAssetTrack *track;
+	for (AVAssetTrack *candidate in [asset tracksWithMediaType:AVMediaTypeVideo]) {
+		if (candidate.isEnabled) {
+			track = candidate;
+			break;
+		}
+	}
+	if (!track || stream.isCancelled) return NO;
+	CMTimeRange range = track.timeRange;
+	if (!CMTIMERANGE_IS_VALID(range) || !CMTIME_IS_NUMERIC(range.duration) || CMTimeCompare(range.duration, kCMTimeZero) <= 0)
+		return NO;
+	AVAssetImageGenerator *generator = [[AVAssetImageGenerator alloc] initWithAsset:asset];
+	generator.maximumSize = VideoMaximumSize(maximumSize);
+	generator.appliesPreferredTrackTransform = YES;
+	generator.requestedTimeToleranceBefore = kCMTimeZero;
+	generator.requestedTimeToleranceAfter = kCMTimeZero;
+	return WriteVideoThumbnailGIF(output, frameCount, fps, stream, ^CGImageRef(NSUInteger index) {
+		CMTime offset = CMTimeMultiplyByRatio(range.duration, (int32_t)index, (int32_t)frameCount);
+		CMTime time = CMTimeAdd(range.start, offset);
+		CGImageRef image = [generator copyCGImageAtTime:time actualTime:NULL error:NULL];
+		if (image || stream.isCancelled) return image;
+		// A track may have gaps. Retry at the closest existing sample.
+		AVSampleCursor *cursor = [track makeSampleCursorWithPresentationTimeStamp:time];
+		CMTime sampleTime = cursor ? cursor.presentationTimeStamp : kCMTimeInvalid;
+		return CMTIME_IS_NUMERIC(sampleTime) && CMTimeCompare(time, sampleTime) != 0
+			? [generator copyCGImageAtTime:sampleTime actualTime:NULL error:NULL] : NULL;
+	});
+}
+#pragma clang diagnostic pop
+
+static BOOL WriteBundledVideoThumbnailGIF(NSURL *output, NSString *path, NSSize maximumSize,
+										   NSUInteger frameCount, NSInteger fps, DYVideoFrameStream *stream) {
+	DYVideoPreviewInfo *info = LoadVideoInfo(path, stream);
+	if (!info || stream.isCancelled) return NO;
+	NSSize size = FrameSize(info->pixelSize, maximumSize);
+	if (NSEqualSizes(size, NSZeroSize)) return NO;
+	return WriteVideoThumbnailGIF(output, frameCount, fps, stream, ^CGImageRef(NSUInteger index) {
+		double time = info->videoDuration * index / frameCount;
+		NSData *data = ReadFrameAtTime(path, info, time, size, stream);
+		return data ? CreateFrameImage(data, size) : NULL;
+	});
+}
+
+static NSURL *LoadVideoThumbnailGIF(NSString *path, NSSize maximumSize, NSInteger seconds, NSInteger fps,
+								   BOOL regenerate, DYVideoFrameStream *stream) {
+	if (stream.isCancelled) return nil;
+	NSString *fingerprint = VideoInfoCacheKey(path);
+	NSURL *directory = VideoThumbnailGIFCacheDirectory();
+	if (!fingerprint || !directory) return nil;
+	NSUInteger frameCount = seconds * fps;
+	NSURL *cached = VideoThumbnailGIFCacheURL(directory, fingerprint, seconds, fps);
+	NSFileManager *manager = NSFileManager.defaultManager;
+	if (!regenerate && IsCachedVideoThumbnailGIF(cached, frameCount)) {
+		[manager setAttributes:@{NSFileModificationDate: NSDate.date} ofItemAtPath:cached.path error:NULL];
+		return cached;
+	}
+
+	if (stream.isCancelled || ![manager createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL])
+		return nil;
+	NSURL *partial = [directory URLByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"partial"] isDirectory:NO];
+	BOOL written = NO;
+	if (!DYVideoUsesFrameStreamByDefault(path)) {
+		written = WriteNativeVideoThumbnailGIF(partial, path, maximumSize, frameCount, fps, stream);
+		if (!written) [manager removeItemAtURL:partial error:NULL];
+	}
+	if (!written && !stream.isCancelled)
+		written = WriteBundledVideoThumbnailGIF(partial, path, maximumSize, frameCount, fps, stream);
+	NSNumber *byteCount;
+	BOOL installed = written && !stream.isCancelled && [fingerprint isEqualToString:VideoInfoCacheKey(path)] &&
+		[partial getResourceValue:&byteCount forKey:NSURLFileSizeKey error:NULL] &&
+		byteCount.unsignedIntegerValue <= VideoThumbnailGIFCacheLimit &&
+		rename(partial.fileSystemRepresentation, cached.fileSystemRepresentation) == 0;
+	if (!installed) {
+		[manager removeItemAtURL:partial error:NULL];
+		return nil;
+	}
+	TrimVideoThumbnailGIFCache(directory, cached);
+	return cached;
+}
+
+DYVideoFrameStream *DYRequestVideoThumbnailGIF(NSString *path, NSSize maximumSize,
+											  NSInteger durationSeconds, NSInteger framesPerSecond, BOOL regenerate,
+											  void (^completion)(NSURL * _Nullable gifURL)) {
+	static dispatch_queue_t queue;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		queue = dispatch_queue_create("net.blyt.phoenixslides.video-thumbnail-gifs",
+			dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
+	});
+	NSInteger seconds = MAX(1, MIN(30, durationSeconds));
+	NSInteger fps = MAX(1, MIN(6, framesPerSecond));
+	DYVideoFrameStream *stream = [[DYVideoFrameStream alloc] init];
+	dispatch_async(queue, ^{
+		@autoreleasepool {
+			NSURL *url = LoadVideoThumbnailGIF(path, maximumSize, seconds, fps, regenerate, stream);
+			dispatch_async(dispatch_get_main_queue(), ^{
+				if (!stream.isCancelled) completion(url);
+			});
+		}
 	});
 	return stream;
 }
