@@ -10,7 +10,7 @@
 		</data>
 		<key>Resources/Base.lproj/CreeveyWindow.nib</key>
 		<data>
-		KzW/eo71bn9VNr7K/W22O7LcHYs=
+		X3RLnfyLahkQJi9kk1ORYetKcrw=
 		</data>
 		<key>Resources/Base.lproj/DYJpegtranPanel.nib</key>
 		<data>
@@ -22,7 +22,7 @@
 		</data>
 		<key>Resources/Base.lproj/PrefsWin.nib</key>
 		<data>
-		URx4jrh+My8WaGcqcSRYmdJPc1Q=
+		nTeZDnZnpDshFR5/RxYf2MYNpPs=
 		</data>
 		<key>Resources/Base.lproj/ThumbnailContextMenu.nib</key>
 		<data>
@@ -136,7 +136,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			96xpDo7HGjrCt7xsgIEPyFbSYDA=
+			WH7zf181ZrRtaj789Vviir5yPpk=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -280,7 +280,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			u4VBDsJbukDCY3SMSBm3AYfr3m4=
+			V1XffBnLbqTEvHxwepkgdsxPE44=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -370,7 +370,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			AW6PO2OLYWDdAMke4taXNPr9WQY=
+			0thGxp3P6BnuxZKJPH5IA8+H7XE=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -473,7 +473,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			HGA04Xwu+hmObe3jscqz7Nh0MvY=
+			iJzLKbx108teC8ENFynUi6aqIZ4=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -518,7 +518,7 @@
 		</data>
 		<key>Resources/version.html</key>
 		<data>
-		U+zuejEhy6n8va5YgCN/PpFjOWE=
+		NFZ9XgpQE5pMJinmsU2sBeMiKRQ=
 		</data>
 		<key>Resources/zh-Hant.lproj/CreeveyWindow.strings</key>
 		<dict>
@@ -587,7 +587,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			dzTmWAL1RIPpcMAN+FAGqAQvGgI=
+			3CptICl1DkFK3V9PG07Be0fdhzc=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -642,7 +642,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			i5FQINkK0+SjpGNg7DIZbratQvHdBJjlQb3FvzDAN1I=
+			b1a0MJKZrOAtJIxqF2IWfBJ7oCgYFsHpzV060N7GxGQ=
 			</data>
 		</dict>
 		<key>Resources/Base.lproj/DYJpegtranPanel.nib</key>
@@ -663,7 +663,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			KRtgOLFfBtDTtcW42npJvMwDu13M7pIxOfn0zU1I4sY=
+			Dkdq6EdyXeTmNXFrestzGw6FXZBZsHAqOS6CGnRnfU8=
 			</data>
 		</dict>
 		<key>Resources/Base.lproj/ThumbnailContextMenu.nib</key>
@@ -805,7 +805,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			W7ALNxZNFVZgHZ/OtHrl5ugkoLe9qreMnBz4M3SaMYY=
+			xovIobdgYtDE1yMPnBjsnaTLWNnCoObK1BCp3rUtiuY=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -949,7 +949,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			cTyDrsOQpwLip7qqbj8WD+0b3zfdVHPUjKaL7cQFGzU=
+			dDvhSqJt4lIHwBXmy7T+yDDf5TRC1C0O5OC7wohS97Q=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -1039,7 +1039,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			aHv0vqyt4wzo7WR2MJufW3JjUOj9PxeAnYs+qCzFPB8=
+			hIMr2bmQmmnapbQukNMZ/ovGQkYWUfpgh3D1imnrdtk=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -1145,7 +1145,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			gnDNeZM7D8Wubvwy/+Zrck+no4ih/vNplpWfPZWLZNk=
+			gGe1XaIkzVrDu9NzZDmIfqcPOjvXZOdhEjOMeVl/Ko0=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -1207,7 +1207,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			whR6aymKtMHKhHk/yOE8Yu8tiE5hbwqwbjIR/+zW3yk=
+			Va61DWBLIiB4paeE9m5vOgcixbFdJOElXFZIySwSimY=
 			</data>
 		</dict>
 		<key>Resources/zh-Hant.lproj/CreeveyWindow.strings</key>
@@ -1277,7 +1277,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			GSle9w03giDhAuDenzFLBIVm0IW7O/HBAN2qzcYhidY=
+			KYt9oqlJyuagSSRREAd98UDbOkxFDo/V7ODaSsvqSiE=
 			</data>
 			<key>optional</key>
 			<true/>
