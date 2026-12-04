@@ -137,7 +137,7 @@ DQ
                                         </scroller>
                                     </scrollView>
                                     <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" setsMaxLayoutWidthAtFirstLayout="YES" translatesAutoresizingMaskIntoConstraints="NO" id="422">
-                                        <rect key="frame" x="6" y="3" width="337" height="14"/>
+                                        <rect key="frame" x="6" y="3" width="259" height="14"/>
                                         <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" placeholderString="No images selected" id="518">
                                             <font key="font" metaFont="smallSystem"/>
                                             <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
@@ -145,7 +145,7 @@ DQ
                                         </textFieldCell>
                                     </textField>
                                     <stackView distribution="fill" orientation="horizontal" alignment="centerY" spacing="8" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="VAP-bar-Stk">
-                                        <rect key="frame" x="348" y="0.0" width="112" height="20"/>
+                                        <rect key="frame" x="270" y="0.0" width="190" height="20"/>
                                         <subviews>
                                             <button hidden="YES" toolTip="Regenerate GIFs for visible videos at the current thumbnail size." horizontalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="VAP-reg-Ctl">
                                                 <rect key="frame" x="0.0" y="0.0" width="107" height="20"/>
@@ -162,8 +162,18 @@ DQ
                                                     </binding>
                                                 </connections>
                                             </button>
+                                            <button toolTip="Autoplay visible video thumbnails as GIFs." horizontalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="VAP-tg-Ctl">
+                                                <rect key="frame" x="0.0" y="2" width="70" height="16"/>
+                                                <buttonCell key="cell" type="check" title="Autoplay" bezelStyle="regularSquare" imagePosition="left" alignment="left" controlSize="small" inset="2" id="VAP-tg-Cel">
+                                                    <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                                    <font key="font" metaFont="smallSystem"/>
+                                                </buttonCell>
+                                                <connections>
+                                                    <binding destination="VAP-ud-Ctl" name="value" keyPath="values.videoThumbnailAutoplay" id="VAP-tg-Val"/>
+                                                </connections>
+                                            </button>
                                             <slider verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="430">
-                                                <rect key="frame" x="0.0" y="0.0" width="112" height="20"/>
+                                                <rect key="frame" x="78" y="0.0" width="112" height="20"/>
                                                 <constraints>
                                                     <constraint firstAttribute="width" constant="112" id="5Kg-J7-3p7"/>
                                                 </constraints>
@@ -178,6 +188,7 @@ DQ
                                             </slider>
                                         </subviews>
                                         <visibilityPriorities>
+                                            <integer value="1000"/>
                                             <integer value="1000"/>
                                             <integer value="1000"/>
                                         </visibilityPriorities>

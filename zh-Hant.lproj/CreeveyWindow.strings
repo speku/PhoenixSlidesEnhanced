@@ -22,3 +22,9 @@
 
 /* Class = "NSButtonCell"; title = "Regenerate GIFs"; ObjectID = "VAP-reg-Cel"; */
 "VAP-reg-Cel.title" = "重新產生 GIF";
+
+/* Class = "NSButton"; ibShadowedToolTip = "Autoplay visible video thumbnails as GIFs."; ObjectID = "VAP-tg-Ctl"; */
+"VAP-tg-Ctl.ibShadowedToolTip" = "以 GIF 自動播放可見的影片縮圖。";
+
+/* Class = "NSButtonCell"; title = "Autoplay"; ObjectID = "VAP-tg-Cel"; */
+"VAP-tg-Cel.title" = "自動播放";
