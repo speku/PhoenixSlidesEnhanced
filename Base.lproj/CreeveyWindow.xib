@@ -149,7 +149,7 @@ DQ
                                         <constraints>
                                             <constraint firstAttribute="width" constant="112" id="5Kg-J7-3p7"/>
                                         </constraints>
-                                        <sliderCell key="cell" controlSize="small" continuous="YES" alignment="left" minValue="40" maxValue="160" doubleValue="82.680411338806152" tickMarkPosition="below" sliderType="linear" id="519">
+                                        <sliderCell key="cell" controlSize="small" continuous="YES" alignment="left" minValue="40" maxValue="320" doubleValue="82.680411338806152" tickMarkPosition="below" sliderType="linear" id="519">
                                             <font key="font" metaFont="smallSystem"/>
                                         </sliderCell>
                                         <connections>

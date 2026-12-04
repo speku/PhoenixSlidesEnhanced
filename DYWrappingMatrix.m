@@ -133,7 +133,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	
 	// vars used for repeated calculations
 	int numCols;
-	float cellHeight, columnSpacing, area_w, area_h;
+	float layoutCellWidth, cellHeight, columnSpacing, area_w, area_h;
 	unsigned int textHeight;
 	
 	float _maxCellWidth;
@@ -172,7 +172,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	[NSUserDefaults.standardUserDefaults registerDefaults:@{
 		@"DYWrappingMatrixBgColor": [NSKeyedArchiver archivedDataWithRootObject:NSColor.controlBackgroundColor requiringSecureCoding:YES error:NULL],
 		@"DYWrappingMatrixAllowMove": @NO,
-		@"DYWrappingMatrixMaxCellWidth": @"160",
+		@"DYWrappingMatrixMaxCellWidth": @"320",
 		@"thumbPadding": @(PADDING),
 	}];
 	
@@ -655,12 +655,13 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 
 - (void)calculateCellSizes {
 	// all values dependent on bounds width, cellWidth(, numCells for resize:)
-	float self_w = self.bounds.size.width;
-	cellHeight = cellWidth*3/4;
-	numCols = (int)(self_w)/((int)cellWidth + _hPadding/2);
-	if (numCols == 0) numCols = 1;
-	columnSpacing = (self_w - numCols*cellWidth)/numCols;
-	area_w = cellWidth + columnSpacing;
+	float availableWidth = MAX(1, NSWidth(self.bounds));
+	// Keep the slider's requested width so it still applies when the window grows.
+	layoutCellWidth = MIN(cellWidth, availableWidth);
+	cellHeight = layoutCellWidth * 3 / 4;
+	numCols = MAX(1, (int)availableWidth / MAX(1, (int)layoutCellWidth + _hPadding / 2));
+	columnSpacing = (availableWidth - numCols * layoutCellWidth) / numCols;
+	area_w = layoutCellWidth + columnSpacing;
 	area_h = cellHeight + _vPadding + textHeight;
 }
 - (NSInteger)point2cellnum:(NSPoint)p {
@@ -680,9 +681,9 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	row = n/numCols;
 	col = n%numCols;
 	return ScaledCenteredRect([self imageSizeForIndex:n],
-							  NSMakeRect(cellWidth*col + columnSpacing*(col + 0.5),
+							  NSMakeRect(layoutCellWidth*col + columnSpacing*(col + 0.5),
 										 (cellHeight+textHeight)*row + _vPadding*(row+0.5),
-										 cellWidth, cellHeight)); // rect for cell only
+										 layoutCellWidth, cellHeight)); // rect for cell only
 }
 
 - (void)selectionNeedsDisplay:(NSUInteger)n {

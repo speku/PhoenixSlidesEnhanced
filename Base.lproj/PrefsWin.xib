@@ -211,6 +211,7 @@
                                                         <menuItem title="160" id="733"/>
                                                         <menuItem title="320" id="734"/>
                                                         <menuItem title="512" id="735"/>
+                                                        <menuItem title="1024" id="TMW-it-1024"/>
                                                     </items>
                                                 </menu>
                                             </popUpButtonCell>

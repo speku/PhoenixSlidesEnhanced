@@ -1579,6 +1579,48 @@
         }
       }
     },
+    "TMW-it-1024.title" : {
+      "comment" : "Class = \"NSMenuItem\"; title = \"1024\"; ObjectID = \"TMW-it-1024\";",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1024"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "1024"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1024"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1024"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1024"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1024"
+          }
+        }
+      }
+    },
     "VSM-it-Cmd.title" : {
       "comment" : "Class = \"NSMenuItem\"; title = \"Command ⌘\"; ObjectID = \"VSM-it-Cmd\";",
       "extractionState" : "extracted_with_value",
