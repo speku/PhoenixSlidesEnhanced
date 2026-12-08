@@ -250,18 +250,25 @@ static NSTask *StartDecoder(NSString *path, DYVideoPreviewInfo *info, double sta
 	return StartHelper(@"ffmpeg", arguments, output, stream);
 }
 
-static NSData *ReadFrame(int descriptor, NSSize size) {
-	NSUInteger remaining = (NSUInteger)size.width * (NSUInteger)size.height * 4;
+static NSData *ReadDecoderData(int descriptor, NSUInteger length) {
+	NSUInteger remaining = length;
 	NSMutableData *data = [NSMutableData dataWithLength:remaining];
 	uint8_t *destination = data.mutableBytes;
 	while (remaining) {
 		ssize_t count = read(descriptor, destination, remaining);
 		if (count < 0 && errno == EINTR) continue;
-		if (count <= 0) return nil;
+		if (count <= 0) break;
 		destination += count;
 		remaining -= (NSUInteger)count;
 	}
+	data.length = length - remaining;
 	return data;
+}
+
+static NSData *ReadFrame(int descriptor, NSSize size) {
+	NSUInteger length = (NSUInteger)size.width * (NSUInteger)size.height * 4;
+	NSData *data = ReadDecoderData(descriptor, length);
+	return data.length == length ? data : nil;
 }
 
 static CGImageRef CreateFrameImage(NSData *data, NSSize size) {
@@ -658,26 +665,40 @@ DYVideoFrameStream *DYRequestVideoThumbnailGIF(NSString *path, NSSize maximumSiz
 	return stream;
 }
 
-static BOOL PlayWithDecoder(NSString *path, DYVideoPreviewInfo *info, double startTime, NSSize size, BOOL hardware,
-							DYVideoFrameStream *stream, void (^handler)(CGImageRef), NSUInteger *frameCount) {
+static BOOL DecodeVideoFrames(NSString *path, DYVideoPreviewInfo *info, double startTime, NSSize size, BOOL hardware,
+							  DYVideoFrameStream *stream, BOOL (^consumeFrame)(NSData *, NSUInteger), NSUInteger *frameCount) {
 	NSPipe *output = [NSPipe pipe];
 	NSTask *task = StartDecoder(path, info, startTime, size, hardware, NO, YES, output, stream);
 	if (!task) return NO;
 
-	dispatch_time_t deadline = DISPATCH_TIME_NOW;
 	while (!stream.isCancelled) {
 		@autoreleasepool {
 			NSData *data = ReadFrame(output.fileHandleForReading.fileDescriptor, size);
-			if (!data || ![stream waitUntilPresentationTime:deadline]) break;
-			[stream deliverFrameData:data size:size handler:handler];
+			if (!data || !consumeFrame(data, *frameCount)) break;
 			++*frameCount;
-			deadline = dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / PreviewFrameRate);
 		}
 	}
 	[output.fileHandleForReading closeFile];
 	[task waitUntilExit];
 	stream.task = nil;
 	return task.terminationStatus == 0;
+}
+
+static BOOL DecodeVideoFramesWithFallback(NSString *path, DYVideoPreviewInfo *info, double startTime, NSSize size,
+										  DYVideoFrameStream *stream, BOOL (^consumeFrame)(NSData *, NSUInteger), NSUInteger *frameCount) {
+	if (startTime >= info->videoDuration || stream.isCancelled) return NO;
+	BOOL tryHardware = ShouldTryHardwareDecode(info);
+	if (tryHardware) {
+		BOOL finished = DecodeVideoFrames(path, info, startTime, size, YES, stream, consumeFrame, frameCount);
+		if (finished && *frameCount) return YES;
+		// Continue where the hardware decoder stopped if it already delivered frames.
+		startTime += (double)*frameCount / PreviewFrameRate;
+	}
+	if (startTime >= info->videoDuration || stream.isCancelled) return NO;
+	NSUInteger hardwareFrameCount = *frameCount;
+	BOOL finished = DecodeVideoFrames(path, info, startTime, size, NO, stream, consumeFrame, frameCount);
+	if (tryHardware && *frameCount > hardwareFrameCount) info.hardwareDecodeFailed = YES;
+	return finished && *frameCount;
 }
 
 DYVideoFrameStream *DYStartVideoFrameStream(NSString *path, double fraction, NSSize maximumSize, void (^frameHandler)(CGImageRef)) {
@@ -689,21 +710,14 @@ DYVideoFrameStream *DYStartVideoFrameStream(NSString *path, double fraction, NSS
 		if (NSEqualSizes(size, NSZeroSize)) return;
 		double startTime = VideoSeekTime(info, fraction);
 
+		__block dispatch_time_t deadline = DISPATCH_TIME_NOW;
 		NSUInteger frameCount = 0;
-		if (startTime < info->videoDuration) {
-			BOOL tryHardware = ShouldTryHardwareDecode(info);
-			if (tryHardware) {
-				BOOL finished = PlayWithDecoder(path, info, startTime, size, YES, stream, frameHandler, &frameCount);
-				if ((finished && frameCount) || stream.isCancelled) return;
-				// Continue where the hardware decoder stopped if it already delivered frames.
-				startTime += (double)frameCount / PreviewFrameRate;
-			}
-			if (startTime < info->videoDuration) {
-				NSUInteger hardwareFrameCount = frameCount;
-				PlayWithDecoder(path, info, startTime, size, NO, stream, frameHandler, &frameCount);
-				if (tryHardware && frameCount > hardwareFrameCount) info.hardwareDecodeFailed = YES;
-			}
-		}
+		DecodeVideoFramesWithFallback(path, info, startTime, size, stream, ^BOOL(NSData *data, NSUInteger index) {
+			if (![stream waitUntilPresentationTime:deadline]) return NO;
+			[stream deliverFrameData:data size:size handler:frameHandler];
+			deadline = dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / PreviewFrameRate);
+			return YES;
+		}, &frameCount);
 		if (!frameCount && !stream.isCancelled) {
 			NSData *frame = ReadPosterWithFallback(path, info, MAX(0, info->videoDuration - 2), size, YES, stream);
 			if (frame) [stream deliverFrameData:frame size:size handler:frameHandler];
@@ -711,3 +725,280 @@ DYVideoFrameStream *DYStartVideoFrameStream(NSString *path, double fraction, NSS
 	});
 	return stream;
 }
+
+static const int SlideshowAudioSampleRate = 48000;
+static const int SlideshowAudioChannels = 2;
+static const int SlideshowAudioFrameBytes = SlideshowAudioChannels * sizeof(int16_t);
+
+static BOOL WaitForSlideshowTime(AVSampleBufferRenderSynchronizer *clock, double time, DYVideoFrameStream *stream) {
+	while (!stream.isCancelled) {
+		double remaining = time - CMTimeGetSeconds(clock.currentTime);
+		if (remaining <= 0) return YES;
+		[stream waitUntilPresentationTime:dispatch_time(DISPATCH_TIME_NOW, MIN(remaining, 0.01) * NSEC_PER_SEC)];
+	}
+	return NO;
+}
+
+static CMSampleBufferRef CreateSlideshowAudioBuffer(NSData *data, CMAudioFormatDescriptionRef format,
+												   int64_t firstSample) CF_RETURNS_RETAINED {
+	size_t samples = data.length / SlideshowAudioFrameBytes;
+	if (!samples) return NULL;
+	size_t size = samples * SlideshowAudioFrameBytes;
+	CMBlockBufferRef block = NULL;
+	if (CMBlockBufferCreateWithMemoryBlock(kCFAllocatorDefault, NULL, size, kCFAllocatorDefault, NULL,
+										   0, size, kCMBlockBufferAssureMemoryNowFlag, &block)) return NULL;
+	CMSampleBufferRef buffer = NULL;
+	if (!CMBlockBufferReplaceDataBytes(data.bytes, block, 0, size)) {
+		CMAudioSampleBufferCreateReadyWithPacketDescriptions(kCFAllocatorDefault, block, format, samples,
+														  CMTimeMake(firstSample, SlideshowAudioSampleRate), NULL, &buffer);
+	}
+	CFRelease(block);
+	return buffer;
+}
+
+static void DecodeSlideshowAudio(NSString *path, double startTime, AVSampleBufferRenderSynchronizer *clock,
+								 AVSampleBufferAudioRenderer *renderer, DYVideoFrameStream *stream,
+								 dispatch_semaphore_t firstAudio) {
+	NSMutableArray<NSString *> *arguments = [@[@"-v", @"error", @"-nostdin", @"-protocol_whitelist", @"file,pipe"] mutableCopy];
+	if (startTime > 0)
+		[arguments addObjectsFromArray:@[@"-ss", [NSString stringWithFormat:@"%.6f", startTime]]];
+	[arguments addObjectsFromArray:@[@"-i", path, @"-map", @"0:a:0", @"-vn", @"-sn", @"-dn",
+		@"-af", @"aresample=async=1:first_pts=0", @"-ac", @"2", @"-ar", @"48000",
+		@"-c:a", @"pcm_s16le", @"-f", @"s16le", @"pipe:1"]];
+	AudioStreamBasicDescription description = {
+		.mSampleRate = SlideshowAudioSampleRate,
+		.mFormatID = kAudioFormatLinearPCM,
+		.mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
+		.mBytesPerPacket = SlideshowAudioFrameBytes,
+		.mFramesPerPacket = 1,
+		.mBytesPerFrame = SlideshowAudioFrameBytes,
+		.mChannelsPerFrame = SlideshowAudioChannels,
+		.mBitsPerChannel = 16,
+	};
+	CMAudioFormatDescriptionRef format = NULL;
+	if (CMAudioFormatDescriptionCreate(kCFAllocatorDefault, &description, 0, NULL, 0, NULL, NULL, &format)) {
+		dispatch_semaphore_signal(firstAudio);
+		return;
+	}
+	NSPipe *output = [NSPipe pipe];
+	NSTask *task = StartHelper(@"ffmpeg", arguments, output, stream);
+	int64_t sample = 0;
+	while (task && !stream.isCancelled) {
+		@autoreleasepool {
+			NSData *data = ReadDecoderData(output.fileHandleForReading.fileDescriptor,
+										   SlideshowAudioSampleRate * SlideshowAudioFrameBytes / 20);
+			CMSampleBufferRef buffer = CreateSlideshowAudioBuffer(data, format, sample);
+			if (!buffer) break;
+			// Keep at most a quarter second queued so buffering stays bounded during long videos.
+			BOOL ready = WaitForSlideshowTime(clock, (double)sample / SlideshowAudioSampleRate - 0.2, stream);
+			if (ready) [renderer enqueueSampleBuffer:buffer];
+			CFRelease(buffer);
+			if (!ready) break;
+			if (!sample) dispatch_semaphore_signal(firstAudio);
+			sample += data.length / SlideshowAudioFrameBytes;
+		}
+	}
+	if (!sample) dispatch_semaphore_signal(firstAudio);
+	CFRelease(format);
+	[output.fileHandleForReading closeFile];
+	[task waitUntilExit];
+	stream.task = nil;
+	if (sample) WaitForSlideshowTime(clock, (double)sample / SlideshowAudioSampleRate, stream);
+}
+
+static void StartSlideshowFrameStream(NSString *path, double fraction, NSSize maximumSize,
+									  DYVideoFrameStream *video, DYVideoFrameStream *audio,
+									  AVSampleBufferRenderSynchronizer *clock, AVSampleBufferAudioRenderer *renderer,
+									  void (^frameHandler)(CGImageRef), void (^completion)(BOOL)) {
+	// Keep long-running playback off the thumbnail worker queue.
+	dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+	dispatch_async(queue, ^{
+		@autoreleasepool {
+			DYVideoPreviewInfo *info = LoadVideoInfo(path, video);
+			NSSize size = info ? FrameSize(info->pixelSize, maximumSize) : NSZeroSize;
+			if (NSEqualSizes(size, NSZeroSize) || video.isCancelled) {
+				dispatch_async(dispatch_get_main_queue(), ^{ if (!video.isCancelled) completion(NO); });
+				return;
+			}
+			double startTime = VideoSeekTime(info, fraction);
+			dispatch_semaphore_t firstAudio = dispatch_semaphore_create(0);
+			dispatch_group_t audioFinished = dispatch_group_create();
+			dispatch_group_async(audioFinished, queue, ^{
+				DecodeSlideshowAudio(path, startTime, clock, renderer, audio, firstAudio);
+			});
+			NSUInteger frameCount = 0;
+			BOOL success = DecodeVideoFramesWithFallback(path, info, startTime, size, video, ^BOOL(NSData *data, NSUInteger index) {
+				if (!index) {
+					// A missing or slow audio track must not stall video startup.
+					dispatch_semaphore_wait(firstAudio, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2));
+					if (video.isCancelled) return NO;
+					[video deliverFrameData:data size:size handler:^(CGImageRef frame) {
+						frameHandler(frame);
+						[clock setRate:1 time:kCMTimeZero];
+					}];
+					return YES;
+				}
+				if (!WaitForSlideshowTime(clock, (double)index / PreviewFrameRate, video)) return NO;
+				[video deliverFrameData:data size:size handler:frameHandler];
+				return YES;
+			}, &frameCount);
+			if (success) WaitForSlideshowTime(clock, (double)frameCount / PreviewFrameRate, video);
+			else [audio cancel];
+			dispatch_group_notify(audioFinished, dispatch_get_main_queue(), ^{
+				if (!video.isCancelled) completion(success);
+			});
+		}
+	});
+}
+
+static void *SlideshowVideoStatusContext = &SlideshowVideoStatusContext;
+
+@implementation DYSlideshowVideoView {
+	NSString *_path;
+	void (^_completion)(BOOL);
+	AVPlayer *_player;
+	AVPlayerLayer *_playerLayer;
+	CALayer *_frameLayer;
+	id _endObserver, _failedObserver;
+	DYVideoFrameStream *_videoStream, *_audioStream;
+	AVSampleBufferRenderSynchronizer *_playbackClock;
+	AVSampleBufferAudioRenderer *_audioRenderer;
+}
+
+- (NSView *)hitTest:(NSPoint)point {
+	// Navigation and gestures are handled by the slideshow's image view.
+	return nil;
+}
+
+- (void)playVideoAtPath:(NSString *)path completion:(void (^)(BOOL))completion {
+	[self stopPlayback];
+	_path = [path copy];
+	_completion = [completion copy];
+	self.wantsLayer = YES;
+	AVPlayerItem *item = [AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:path isDirectory:NO]];
+	_player = [AVPlayer playerWithPlayerItem:item];
+	_playerLayer = [AVPlayerLayer playerLayerWithPlayer:_player];
+	_playerLayer.videoGravity = AVLayerVideoGravityResizeAspect;
+	_playerLayer.frame = self.bounds;
+	_playerLayer.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
+	[self.layer addSublayer:_playerLayer];
+	__weak typeof(self) weakSelf = self;
+	NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+	_endObserver = [center addObserverForName:AVPlayerItemDidPlayToEndTimeNotification object:item
+		queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *notification) {
+			DYSlideshowVideoView *view = weakSelf;
+			if (!view || view->_player.currentItem != item) return;
+			if (view->_playerLayer.readyForDisplay) [view finishPlayback:YES];
+			else [view fallBackFromItem:item];
+		}];
+	_failedObserver = [center addObserverForName:AVPlayerItemFailedToPlayToEndTimeNotification object:item
+		queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *notification) {
+			[weakSelf fallBackFromItem:item];
+		}];
+	[item addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionInitial context:SlideshowVideoStatusContext];
+	[_player play];
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+	if (context != SlideshowVideoStatusContext) {
+		[super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+		return;
+	}
+	AVPlayerItem *item = object;
+	__weak typeof(self) weakSelf = self;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		DYSlideshowVideoView *view = weakSelf;
+		if (!view || view->_player.currentItem != item) return;
+		if (item.status == AVPlayerItemStatusFailed) [view fallBackFromItem:item];
+		else if (item.status == AVPlayerItemStatusReadyToPlay) [view checkFirstFrameOfItem:item];
+	});
+}
+
+- (void)checkFirstFrameOfItem:(AVPlayerItem *)item {
+	if (_playerLayer.readyForDisplay) return;
+	__weak typeof(self) weakSelf = self;
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+		DYSlideshowVideoView *view = weakSelf;
+		if (view && view->_player.currentItem == item && !view->_playerLayer.readyForDisplay)
+			[view fallBackFromItem:item];
+	});
+}
+
+- (void)fallBackFromItem:(AVPlayerItem *)item {
+	if (_player.currentItem != item || !_completion) return;
+	double duration = CMTimeGetSeconds(item.duration);
+	double elapsed = CMTimeGetSeconds(item.currentTime);
+	double fraction = _playerLayer.readyForDisplay && isfinite(duration) && duration > elapsed && elapsed > 0 ? elapsed / duration : 0;
+	[self stopNativePlayback];
+	_frameLayer = [CALayer layer];
+	_frameLayer.contentsGravity = kCAGravityResizeAspect;
+	_frameLayer.frame = self.bounds;
+	_frameLayer.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
+	[self.layer addSublayer:_frameLayer];
+	NSSize maximumSize = [self convertRectToBacking:self.bounds].size;
+	_videoStream = [[DYVideoFrameStream alloc] init];
+	_audioStream = [[DYVideoFrameStream alloc] init];
+	_playbackClock = [[AVSampleBufferRenderSynchronizer alloc] init];
+	_playbackClock.delaysRateChangeUntilHasSufficientMediaData = NO;
+	_audioRenderer = [[AVSampleBufferAudioRenderer alloc] init];
+	[_playbackClock addRenderer:_audioRenderer];
+	[_playbackClock setRate:0 time:kCMTimeZero];
+	__weak typeof(self) weakSelf = self;
+	StartSlideshowFrameStream(_path, fraction, maximumSize, _videoStream, _audioStream, _playbackClock, _audioRenderer, ^(CGImageRef frame) {
+		DYSlideshowVideoView *view = weakSelf;
+		if (!view) return;
+		[CATransaction begin];
+		[CATransaction setDisableActions:YES];
+		view->_frameLayer.contents = (__bridge id)frame;
+		[CATransaction commit];
+	}, ^(BOOL success) {
+		[weakSelf finishPlayback:success];
+	});
+}
+
+- (void)finishPlayback:(BOOL)success {
+	void (^completion)(BOOL) = _completion;
+	_completion = nil;
+	[self stopFramePlayback];
+	if (completion) completion(success);
+}
+
+- (void)stopNativePlayback {
+	if (!_player) return;
+	NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+	[center removeObserver:_endObserver];
+	[center removeObserver:_failedObserver];
+	_endObserver = _failedObserver = nil;
+	[_player.currentItem removeObserver:self forKeyPath:@"status" context:SlideshowVideoStatusContext];
+	[_player pause];
+	_playerLayer.player = nil;
+	[_playerLayer removeFromSuperlayer];
+	_playerLayer = nil;
+	_player = nil;
+}
+
+- (void)stopPlayback {
+	_completion = nil;
+	[self stopNativePlayback];
+	[self stopFramePlayback];
+	_path = nil;
+	[_frameLayer removeFromSuperlayer];
+	_frameLayer = nil;
+}
+
+- (void)stopFramePlayback {
+	[_videoStream cancel];
+	[_audioStream cancel];
+	[_playbackClock setRate:0 time:kCMTimeInvalid];
+	[_audioRenderer flush];
+	_playbackClock = nil;
+	_audioRenderer = nil;
+	_videoStream = nil;
+	_audioStream = nil;
+}
+
+- (void)dealloc {
+	[self stopPlayback];
+}
+
+@end

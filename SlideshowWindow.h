@@ -7,6 +7,8 @@
 
 @import Cocoa;
 
+extern NSString * const DYSlideshowIncludesVideosKey;
+
 @interface SlideshowWindow : NSWindow
 @property (nonatomic) BOOL fullscreenMode;
 @property (nonatomic) BOOL fitWindowToImage; // resize window to image (in window mode)

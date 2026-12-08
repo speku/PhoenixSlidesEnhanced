@@ -27,4 +27,10 @@ DYVideoFrameStream *DYRequestVideoThumbnailGIF(NSString *resolvedPath, NSSize ma
 DYVideoFrameStream *DYStartVideoFrameStream(NSString *resolvedPath, double fraction,
 										   NSSize maximumSize, void (^frameHandler)(CGImageRef frame));
 
+// Main-thread view for playing a video as a slide. A completed video stays visible until stopped.
+@interface DYSlideshowVideoView : NSView
+- (void)playVideoAtPath:(NSString *)resolvedPath completion:(void (^)(BOOL success))completion;
+- (void)stopPlayback;
+@end
+
 NS_ASSUME_NONNULL_END

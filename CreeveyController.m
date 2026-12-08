@@ -36,10 +36,6 @@ static BOOL FilesContainJPEG(NSArray *paths) {
 	return NO;
 }
 
-static BOOL SlideshowIncludesPath(NSString *path) {
-	return !FileIsPreviewableVideo(ResolveAliasToPath(path));
-}
-
 #define TAB(x,y)	[[NSTextTab alloc] initWithType:x location:y]
 NSMutableAttributedString* Fileinfo2EXIFString(NSString *origPath, DYImageCache *cache, BOOL moreExif) {
 	NSString *path = ResolveAliasToPath(origPath);
@@ -157,6 +153,7 @@ NSMutableAttributedString* Fileinfo2EXIFString(NSString *origPath, DYImageCache 
 		@"jpegPreserveModDate": @NO,
 		@"slideshowAutoadvance": @NO,
 		@"slideshowAutoadvanceTime": @5.5f,
+		DYSlideshowIncludesVideosKey: @YES,
 		@"slideshowLoop": @NO,
 		@"slideshowRandom": @NO,
 		@"slideshowScaleUp": @NO,
@@ -281,12 +278,15 @@ NSMutableAttributedString* Fileinfo2EXIFString(NSString *origPath, DYImageCache 
 }
 
 - (void)startSlideshowFullscreen:(BOOL)flag withFiles:(nullable NSArray *)files {
+	NSUserDefaults *u = NSUserDefaults.standardUserDefaults;
+	BOOL openedFromApp = files != nil;
+	BOOL includesVideos = [u boolForKey:DYSlideshowIncludesVideosKey];
 	BOOL wantsUpdates;
 	NSString *startFile;
 	if (files) {
 		if ((wantsUpdates = files.count <= 1)) {
 			startFile = files.firstObject;
-			if (startFile && !SlideshowIncludesPath(startFile)) return;
+			if (!includesVideos && startFile && FileIsPreviewableVideo(ResolveAliasToPath(startFile))) return;
 			files = frontWindow.displayedFilenames;
 		}
 	} else {
@@ -298,11 +298,13 @@ NSMutableAttributedString* Fileinfo2EXIFString(NSString *origPath, DYImageCache 
 			files = frontWindow.currentSelection;
 		}
 	}
-	NSMutableArray *slideshowFiles = [NSMutableArray arrayWithCapacity:files.count];
-	for (NSString *path in files) {
-		if (SlideshowIncludesPath(path)) [slideshowFiles addObject:path];
+	if (!includesVideos) {
+		NSMutableArray *slideshowFiles = [NSMutableArray arrayWithCapacity:files.count];
+		for (NSString *path in files) {
+			if (!FileIsPreviewableVideo(ResolveAliasToPath(path))) [slideshowFiles addObject:path];
+		}
+		files = slideshowFiles;
 	}
-	files = slideshowFiles;
 	if (files.count == 0) {
 		NSBeep();
 		return;
@@ -314,11 +316,9 @@ NSMutableAttributedString* Fileinfo2EXIFString(NSString *origPath, DYImageCache 
 	} else {
 		[slidesWindow setFilenames:files basePath:frontWindow.path comparator:frontWindow.comparator sortOrder:frontWindow.sortOrder];
 	}
-	NSUserDefaults *u = NSUserDefaults.standardUserDefaults;
 	slidesWindow.autoRotate = frontWindow.imageMatrix.autoRotate;
-	// if files != nil these files are being opened from the finder, so check the relevant pref
 	float aaInterval;
-	if ([u boolForKey:@"slideshowAutoadvance"] && (files == nil || ![u boolForKey:@"openFilesIgnoreAutoadvance"]))
+	if ([u boolForKey:@"slideshowAutoadvance"] && (!openedFromApp || ![u boolForKey:@"openFilesIgnoreAutoadvance"]))
 		aaInterval = [u floatForKey:@"slideshowAutoadvanceTime"];
 	else
 		aaInterval = 0;
@@ -1041,10 +1041,11 @@ enum {
 		case BEGIN_SLIDESHOW_ALTERNATE:
 			if (slidesWindow.isMainWindow ) return NO;
 			return frontWindow && frontWindow.filenamesDone && frontWindow.displayedFilenames.count;
-		case SET_DESKTOP:
-			return slidesWindow.isMainWindow
-				? (slidesWindow.currentFile != nil)
-				: numSelected == 1 && SlideshowIncludesPath(frontWindow.currentSelection.firstObject);
+		case SET_DESKTOP: {
+			NSString *path = slidesWindow.isMainWindow ? slidesWindow.currentFile
+				: numSelected == 1 ? frontWindow.currentSelection.firstObject : nil;
+			return path && !FileIsPreviewableVideo(ResolveAliasToPath(path));
+		}
 		case AUTO_ROTATE:
 			return YES;
 		case SORT_NAME:
@@ -1469,10 +1470,6 @@ NSDirectoryEnumerator *CreeveyEnumerator(NSString *path, BOOL recurseSubfolders)
 
 - (BOOL)shouldShowFile:(NSURL *)url {
 	return [self shouldShowFile:url includingVideos:YES];
-}
-
-- (BOOL)shouldShowFileInSlideshow:(NSURL *)url {
-	return [self shouldShowFile:url includingVideos:NO];
 }
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {

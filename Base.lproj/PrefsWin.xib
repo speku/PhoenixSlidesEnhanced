@@ -647,11 +647,21 @@
                                                 <action selector="applySlideshowPrefs:" target="-2" id="vyw-1v-tXS"/>
                                             </connections>
                                         </button>
+                                        <button translatesAutoresizingMaskIntoConstraints="NO" id="SVI-ck-Ctl">
+                                            <rect key="frame" x="20" y="354" width="285" height="16"/>
+                                            <buttonCell key="cell" type="check" title="Include videos in the viewer and slideshows" bezelStyle="regularSquare" imagePosition="left" alignment="left" state="on" inset="2" id="SVI-ck-Cel">
+                                                <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                                <font key="font" metaFont="system"/>
+                                            </buttonCell>
+                                            <connections>
+                                                <binding destination="551" name="value" keyPath="values.slideshowIncludesVideos" id="SVI-ck-Bnd"/>
+                                            </connections>
+                                        </button>
                                         <box verticalHuggingPriority="750" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="690">
-                                            <rect key="frame" x="20" y="349" width="447" height="5"/>
+                                            <rect key="frame" x="20" y="327" width="447" height="5"/>
                                         </box>
                                         <stackView distribution="fill" orientation="vertical" alignment="leading" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="tDr-Qv-iYo">
-                                            <rect key="frame" x="20" y="159" width="447" height="184"/>
+                                            <rect key="frame" x="20" y="137" width="447" height="184"/>
                                             <subviews>
                                                 <textField focusRingType="none" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="DNh-gR-EyJ">
                                                     <rect key="frame" x="-2" y="168" width="221" height="16"/>
@@ -760,10 +770,10 @@
                                             </customSpacing>
                                         </stackView>
                                         <box verticalHuggingPriority="750" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="633">
-                                            <rect key="frame" x="20" y="148" width="447" height="5"/>
+                                            <rect key="frame" x="20" y="126" width="447" height="5"/>
                                         </box>
                                         <colorWell translatesAutoresizingMaskIntoConstraints="NO" id="624">
-                                            <rect key="frame" x="20" y="113" width="42" height="29"/>
+                                            <rect key="frame" x="20" y="91" width="42" height="29"/>
                                             <constraints>
                                                 <constraint firstAttribute="width" constant="42" id="J7H-Zz-lWj"/>
                                                 <constraint firstAttribute="height" constant="29" id="SYe-GM-dN9"/>
@@ -778,7 +788,7 @@
                                             </connections>
                                         </colorWell>
                                         <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" setsMaxLayoutWidthAtFirstLayout="YES" translatesAutoresizingMaskIntoConstraints="NO" id="626">
-                                            <rect key="frame" x="68" y="120" width="199" height="16"/>
+                                            <rect key="frame" x="68" y="98" width="199" height="16"/>
                                             <textFieldCell key="cell" sendsActionOnEndEditing="YES" title="Background Color/Transparency" id="834">
                                                 <font key="font" metaFont="system"/>
                                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
@@ -802,6 +812,9 @@
                                         <constraint firstItem="598" firstAttribute="top" secondItem="594" secondAttribute="bottom" constant="6" symbolic="YES" id="OrT-Cv-npS"/>
                                         <constraint firstAttribute="trailing" secondItem="690" secondAttribute="trailing" constant="20" symbolic="YES" id="QeU-3a-9yS"/>
                                         <constraint firstItem="600" firstAttribute="leading" secondItem="591" secondAttribute="leading" constant="20" symbolic="YES" id="Ro4-o0-zjd"/>
+                                        <constraint firstItem="SVI-ck-Ctl" firstAttribute="leading" secondItem="591" secondAttribute="leading" constant="20" symbolic="YES" id="SVI-ck-Led"/>
+                                        <constraint firstItem="SVI-ck-Ctl" firstAttribute="top" secondItem="601" secondAttribute="bottom" constant="6" symbolic="YES" id="SVI-ck-Top"/>
+                                        <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="SVI-ck-Ctl" secondAttribute="trailing" constant="20" symbolic="YES" id="SVI-ck-Trl"/>
                                         <constraint firstAttribute="trailing" secondItem="tDr-Qv-iYo" secondAttribute="trailing" constant="20" symbolic="YES" id="UgM-tE-kyA"/>
                                         <constraint firstItem="tDr-Qv-iYo" firstAttribute="top" secondItem="690" secondAttribute="bottom" constant="8" symbolic="YES" id="Wrz-qF-GYQ"/>
                                         <constraint firstItem="612" firstAttribute="leading" relation="greaterThanOrEqual" secondItem="601" secondAttribute="trailing" constant="8" symbolic="YES" id="XaL-rJ-kzV"/>
@@ -809,7 +822,7 @@
                                         <constraint firstAttribute="trailing" secondItem="633" secondAttribute="trailing" constant="20" symbolic="YES" id="cUA-hn-coz"/>
                                         <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="595" secondAttribute="trailing" priority="250" constant="20" symbolic="YES" id="chq-fo-Z5v"/>
                                         <constraint firstItem="624" firstAttribute="top" secondItem="633" secondAttribute="bottom" constant="8" symbolic="YES" id="dbH-sG-tAH"/>
-                                        <constraint firstItem="690" firstAttribute="top" secondItem="612" secondAttribute="bottom" constant="20" symbolic="YES" id="dkh-mn-O7v"/>
+                                        <constraint firstItem="690" firstAttribute="top" secondItem="SVI-ck-Ctl" secondAttribute="bottom" constant="22" id="dkh-mn-O7v"/>
                                         <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="600" secondAttribute="trailing" priority="250" constant="20" symbolic="YES" id="dlH-gS-QSZ"/>
                                         <constraint firstItem="624" firstAttribute="leading" secondItem="591" secondAttribute="leading" constant="20" symbolic="YES" id="eJc-nX-2LV"/>
                                         <constraint firstItem="596" firstAttribute="baseline" secondItem="594" secondAttribute="baseline" id="eoX-Cb-5s5"/>

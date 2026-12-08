@@ -11,11 +11,14 @@
 #import "SlideshowWindow.h"
 #import "DYImageView.h"
 #import "DYImageCache.h"
+#import "DYVideoPreview.h"
 #import "DYCarbonGoodies.h"
 #import "CreeveyController.h"
 #import "DYRandomizableArray.h"
 #import "DYFileWatcher.h"
 #import "NSMutableArray+DYMovable.h"
+
+NSString * const DYSlideshowIncludesVideosKey = @"slideshowIncludesVideos";
 
 static BOOL UsingMagicMouse(NSEvent *e) {
 	return e.phase != NSEventPhaseNone || e.momentumPhase != NSEventPhaseNone;
@@ -67,6 +70,9 @@ static BOOL UsingMagicMouse(NSEvent *e) {
 {
 	NSMutableSet * __strong *cats;
 	DYImageView *imgView;
+	DYSlideshowVideoView *videoView;
+	NSString *videoPath;
+	BOOL videoFinished, videoFailed, includesVideos;
 	NSTextField *infoFld, *catsFld; BOOL hideInfoFld, moreExif;
 	NSTextView *exifFld;
 	
@@ -94,7 +100,7 @@ static BOOL UsingMagicMouse(NSEvent *e) {
 	NSOperationQueue *_upcomingQueue;
 	DYFileWatcher *_fileWatcher;
 
-	_Atomic BOOL _stopLoading;
+	_Atomic NSUInteger _loadGeneration;
 	unsigned short int _sortType;
 }
 @synthesize autoRotate, autoadvanceTime = timerIntvl;
@@ -249,6 +255,8 @@ static BOOL UsingMagicMouse(NSEvent *e) {
 - (void)setFilenames:(NSArray *)files basePath:(NSString *)s comparator:(NSComparator)block sortOrder:(short int)sortOrder {
 	if (currentIndex != NSNotFound)
 		[self cleanUp];
+	++_loadGeneration;
+	includesVideos = [NSUserDefaults.standardUserDefaults boolForKey:DYSlideshowIncludesVideosKey];
 	
 	if (s != basePath) {
 		if ([s characterAtIndex:s.length-1] != '/')
@@ -268,23 +276,22 @@ static BOOL UsingMagicMouse(NSEvent *e) {
 	dispatch_once(&onceToken, ^{
 		_loadQueue = dispatch_queue_create("phoenixslides.slideshow.load", NULL);
 	});
+	[self cleanUp];
 	self.fullscreenMode = fullScreen;
 	[self configureScreen];
-	currentIndex = NSNotFound;
 	imgView.image = nil;
 	self.title = NSProcessInfo.processInfo.processName;
 	infoFld.hidden = NO;
+	NSUInteger generation = ++_loadGeneration;
 	dispatch_async(dispatch_get_main_queue(), ^{
-		[self makeKeyAndOrderFront:nil];
+		if (self->_loadGeneration == generation) [self makeKeyAndOrderFront:nil];
 	});
 	self.comparator = block;
 	_sortType = abs(sortOrder);
-	_stopLoading = YES;
-	static _Atomic uint64_t blockTime;
-	uint64_t timeStamp = blockTime = mach_absolute_time();
+	BOOL showVideos = [NSUserDefaults.standardUserDefaults boolForKey:DYSlideshowIncludesVideosKey];
 	dispatch_async(_loadQueue, ^{
-		if (timeStamp == blockTime)
-			[self loadDirectory:dir selectedFiles:files subfolders:b];
+		if (self->_loadGeneration == generation)
+			[self loadDirectory:dir selectedFiles:files subfolders:b includingVideos:showVideos generation:generation];
 	});
 }
 
@@ -357,12 +364,13 @@ static NSSize BoundingSizeForScreen(NSScreen *screen) {
 
 - (void)cleanUp {
 	[_fileWatcher stop];
-	lastIndex = currentIndex;
 	if (currentIndex != NSNotFound) {
+		lastIndex = currentIndex;
 		currentIndex = NSNotFound;
 	}
-	_stopLoading = YES;
+	++_loadGeneration;
 	[self killTimer];
+	[self stopVideoPlayback];
 	[imgCache abortCaching];
 	[_upcomingQueue cancelAllOperations];
 	[self.undoManager removeAllActions];
@@ -385,6 +393,11 @@ static NSSize BoundingSizeForScreen(NSScreen *screen) {
 	[super orderOut:sender];
 }
 
+- (void)close {
+	[self cleanUp];
+	[super close];
+}
+
 - (void)startSlideshow {
 	[self startSlideshowAtIndex:NSNotFound]; // to distinguish from 0, for random mode
 }
@@ -405,7 +418,9 @@ static NSSize BoundingSizeForScreen(NSScreen *screen) {
 		if (startIndex == NSNotFound) startIndex = 0;
 	}
 	currentIndex = startIndex;
-	[self setTimer:timerIntvl]; // reset the timer, in case running
+	timerPaused = NO;
+	[self killTimer];
+	[self stopVideoPlayback];
 	if (helpFld) helpFld.hidden = YES;
 	exifFld.string = @"";
 	[imgCache beginCaching];
@@ -458,7 +473,7 @@ static NSSize BoundingSizeForScreen(NSScreen *screen) {
 	BOOL needUpdate = NO;
 	BOOL sortByModTime = _sortType == 2, sortBySize = _sortType == 6;
 	for (NSString *s in files) {
-		if (FileIsPreviewableVideo(ResolveAliasToPath(s))) {
+		if (!includesVideos && FileIsPreviewableVideo(ResolveAliasToPath(s))) {
 			[self removeImageForFile:s];
 			if (currentIndex == NSNotFound) return;
 			continue;
@@ -515,16 +530,23 @@ static NSSize BoundingSizeForScreen(NSScreen *screen) {
 	[self updateTimer];
 }
 
+- (BOOL)canAutoAdvance {
+	return timerIntvl > 0 && !timerPaused && currentIndex < filenames.count &&
+		(loopMode || currentIndex + 1 < filenames.count);
+}
+
+- (BOOL)autoAdvancePending {
+	return autoTimer != nil || (videoPath && !videoFinished && [self canAutoAdvance]);
+}
+
 - (void)updateTimer {
-	if (timerIntvl > 0.0)
-		[self runTimer];
-	else
-		[self killTimer];
+	timerPaused = NO;
+	[self runTimer];
 }
 
 - (void)runTimer {
 	[self killTimer]; // always remove the old timer
-	if (loopMode || currentIndex+1 < filenames.count) {
+	if ([self canAutoAdvance] && (!videoPath || videoFinished)) {
 		//NSLog(@"scheduling timer from %d", currentIndex);
 		autoTimer = [NSTimer
 scheduledTimerWithTimeInterval:timerIntvl
@@ -581,8 +603,19 @@ scheduledTimerWithTimeInterval:timerIntvl
 }
 
 - (void)updateInfoFld {
-	if (currentIndex > filenames.count) return;
+	if (currentIndex >= filenames.count) return;
 	NSString *path = filenames[currentIndex];
+	NSString *pauseMessage = timerIntvl && timerPaused ? [NSString stringWithFormat:@" %@(%.1f%@) %@",
+		NSLocalizedString(@"Auto-advance", @""), timerIntvl, NSLocalizedString(@"seconds", @""),
+		NSLocalizedString(@"PAUSED", @"")] : @"";
+	if (videoPath) {
+		NSString *filename = _showPath ? path : [self currentShortFilename];
+		NSString *error = videoFailed ? [@" — " stringByAppendingString:NSLocalizedString(@"Unable to play this video.", @"")] : @"";
+		infoFld.stringValue = [NSString stringWithFormat:@"[%lu/%lu] %@%@%@", currentIndex + 1,
+			(unsigned long)filenames.count, filename, error, pauseMessage];
+		[infoFld sizeToFit];
+		return;
+	}
 	DYImageInfo *info = [imgCache infoForKey:ResolveAliasToPath(path)];
 	if (info == nil) {
 		// avoid crash if user tries to rotate before the image has loaded
@@ -609,17 +642,12 @@ scheduledTimerWithTimeInterval:timerIntvl
 						   imgView.imageFlipped ? NSLocalizedString(@" flipped", @"") : @"",
 		r ? [NSString stringWithFormat:
 			NSLocalizedString(@" rotated%@ %i%C", @""), dir, r, 0xb0] : @"", //degrees
-		timerIntvl && timerPaused ? [NSString stringWithFormat:@" %@(%.1f%@) %@",
-			NSLocalizedString(@"Auto-advance", @""),
-			timerIntvl,
-			NSLocalizedString(@"seconds", @""),
-			NSLocalizedString(@"PAUSED", @"")]
-								  : @""];
+		pauseMessage];
 	[infoFld sizeToFit];
 }
 
 - (void)resizeWindowToFit {
-	if (_fullscreenMode || !_fitWindowToImage) return;
+	if (_fullscreenMode || !_fitWindowToImage || videoPath) return;
 	if (currentIndex >= filenames.count) return;
 	
 	NSString *theFile = filenames[currentIndex];
@@ -657,8 +685,9 @@ scheduledTimerWithTimeInterval:timerIntvl
 }
 
 - (void)redisplayImage {
-	if (currentIndex == NSNotFound) return;
+	if (currentIndex >= filenames.count) return;
 	NSString *theFile = filenames[currentIndex];
+	[self stopVideoPlayback];
 	[zooms removeObjectForKey:theFile]; // don't forget to reset the zoom/rotation!
 	[rotations removeObjectForKey:theFile];
 	[flips removeObjectForKey:theFile];
@@ -670,14 +699,60 @@ scheduledTimerWithTimeInterval:timerIntvl
 	[zooms removeObjectForKey:s];
 	[rotations removeObjectForKey:s];
 	[flips removeObjectForKey:s];
-	if ((currentIndex != NSNotFound && currentIndex != filenames.count) && [s isEqualToString:filenames[currentIndex]])
+	if (currentIndex < filenames.count && [s isEqualToString:filenames[currentIndex]]) {
+		[self stopVideoPlayback];
 		[self displayImage];
+	}
+}
+
+- (void)stopVideoPlayback {
+	if (!videoPath) return;
+	videoPath = nil;
+	videoFinished = NO;
+	videoFailed = NO;
+	[videoView stopPlayback];
+	videoView.hidden = YES;
+}
+
+- (void)displayVideoAtPath:(NSString *)resolvedPath {
+	if (![videoPath isEqualToString:resolvedPath]) {
+		[self stopVideoPlayback];
+		[self killTimer];
+		[_upcomingQueue cancelAllOperations];
+		imgView.image = nil;
+		videoPath = resolvedPath;
+		if (!videoView) {
+			videoView = [[DYSlideshowVideoView alloc] initWithFrame:imgView.bounds];
+			videoView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+			[imgView addSubview:videoView positioned:NSWindowBelow relativeTo:infoFld];
+		}
+		videoView.hidden = NO;
+		infoFld.hidden = hideInfoFld && !timerPaused;
+		__weak SlideshowWindow *weakSelf = self;
+		[videoView playVideoAtPath:resolvedPath completion:^(BOOL success) {
+			SlideshowWindow *window = weakSelf;
+			if (!window || ![window->videoPath isEqualToString:resolvedPath]) return;
+			window->videoFinished = YES;
+			if (success) {
+				if ([window canAutoAdvance]) [window jump:1];
+			} else {
+				window->videoFailed = YES;
+				window->infoFld.hidden = NO;
+				[window updateInfoFld];
+				[window runTimer];
+			}
+		}];
+	}
+	[self updateInfoFld];
+	if (!exifFld.enclosingScrollView.hidden) [self updateExifFld];
 }
 
 - (void)displayImage {
 	if (currentIndex == NSNotFound) return; // in case called after slideshow ended
 									// not necessary if s/isActive/isKeyWindow/
 	if (currentIndex == filenames.count) { // if the last image was deleted, show a blank screen
+		[self killTimer];
+		[self stopVideoPlayback];
 		catsFld.hidden = YES;
 		infoFld.hidden = NO;
 		infoFld.stringValue = NSLocalizedString(@"End of slideshow (last file was deleted)", @"");
@@ -690,8 +765,13 @@ scheduledTimerWithTimeInterval:timerIntvl
 	NSString *theFile = filenames[currentIndex];
 	NSString *resolvedPath = ResolveAliasToPath(theFile);
 	[self setTitleWithRepresentedFilename:theFile];
-	NSImage *img = [self loadFromCache:resolvedPath];
 	[self displayCats];
+	if (FileIsPreviewableVideo(resolvedPath)) {
+		[self displayVideoAtPath:resolvedPath];
+		return;
+	}
+	[self stopVideoPlayback];
+	NSImage *img = [self loadFromCache:resolvedPath];
 	if (img) {
 		NSNumber *rot = rotations[theFile];
 		DYImageViewZoomInfo *zoomInfo = zooms[theFile];
@@ -743,6 +823,7 @@ scheduledTimerWithTimeInterval:timerIntvl
 		if (currentIndex+i >= filenames.count)
 			break;
 		NSString *aPath = ResolveAliasToPath(filenames[currentIndex+i]);
+		if (FileIsPreviewableVideo(aPath)) continue;
 		[_upcomingQueue cancelAllOperations];
 		[_upcomingQueue addOperationWithBlock:^{
 			[imgCache cacheFile:aPath fullSize:q];
@@ -795,7 +876,7 @@ scheduledTimerWithTimeInterval:timerIntvl
 		}
 		[self jumpTo:currentIndex+n];
 	}
-	if (n < 0 && timerIntvl && autoTimer)
+	if (n < 0 && [self autoAdvancePending])
 		[self pauseTimer];
 }
 
@@ -820,6 +901,7 @@ scheduledTimerWithTimeInterval:timerIntvl
 
 - (void)jumpTo:(NSUInteger)n {
 	[self killTimer];
+	[self stopVideoPlayback];
 	currentIndex = n >= filenames.count ? filenames.count - 1 : n;
 	[self displayImage];
 }
@@ -833,6 +915,7 @@ scheduledTimerWithTimeInterval:timerIntvl
 }
 
 - (void)setRotation:(int)n {
+	if (videoPath) return;
 	n = [imgView addRotation:n];
 	rotations[filenames[currentIndex]] = @(n);
 	[self updateInfoFld];
@@ -840,6 +923,7 @@ scheduledTimerWithTimeInterval:timerIntvl
 }
 
 - (void)toggleFlip {
+	if (videoPath) return;
 	BOOL b = [imgView toggleFlip];
 	NSString *s = filenames[currentIndex];
 	flips[s] = @(b);
@@ -988,7 +1072,7 @@ scheduledTimerWithTimeInterval:timerIntvl
 			[self setTimer:1.5];
 			break;
 		case ' ':
-			if (timerIntvl && autoTimer) {
+			if ([self autoAdvancePending]) {
 				//[self setTimer:0];
 				[self pauseTimer];
 				break; // pause slideshow only
@@ -1217,6 +1301,7 @@ scheduledTimerWithTimeInterval:timerIntvl
 - (void)loadFullSizeImage {
 	NSString *path = filenames[currentIndex];
 	DYImageInfo *info = [imgCache infoForKey:ResolveAliasToPath(path)];
+	if (!info) return;
 	unsigned short oldOrientation = info->exifOrientation;
 	dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
 		@autoreleasepool {
@@ -1287,12 +1372,15 @@ scheduledTimerWithTimeInterval:timerIntvl
 	return components_to_exiforientation(rot ? rot.intValue : 0, [flips[theFile] boolValue]);
 }
 - (unsigned short)currentFileExifOrientation {
-	return [imgCache infoForKey:ResolveAliasToPath(filenames[self.currentIndex])]->exifOrientation;
+	NSString *path = self.currentFile;
+	DYImageInfo *info = path ? [imgCache infoForKey:ResolveAliasToPath(path)] : nil;
+	return info ? info->exifOrientation : 0;
 }
 
 - (BOOL)currentImageLoaded {
 	NSString *s = self.currentFile;
 	if (s == nil) return NO;
+	if (videoPath) return YES;
 	return [imgCache infoForKey:ResolveAliasToPath(s)] != nil;
 }
 
@@ -1332,10 +1420,12 @@ scheduledTimerWithTimeInterval:timerIntvl
 		[self endSlideshow];
 		return;
 	}
-	if (current)
+	if (current) {
+		[self stopVideoPlayback];
 		[self displayImage]; // reload at the current index
-	else
+	} else {
 		[self updateInfoFld];
+	}
 }
 
 - (void)insertFile:(NSString *)s atIndex:(NSUInteger)idx {
@@ -1350,7 +1440,7 @@ scheduledTimerWithTimeInterval:timerIntvl
 	BOOL subFolders = _fileWatcher.wantsSubfolders;
 	BOOL needUpdate = NO;
 	for (NSString *s in a) {
-		if (FileIsPreviewableVideo(ResolveAliasToPath(s))) continue;
+		if (!includesVideos && FileIsPreviewableVideo(ResolveAliasToPath(s))) continue;
 		if (subFolders ? [s hasPrefix:basePath] : [s.stringByDeletingLastPathComponent isEqualToString:path]) {
 			NSUInteger idx = [filenames insertObject:s usingComparator:_comparator atIndex:filenames.count];
 			if (!randomMode && idx <= currentIndex) {
@@ -1365,7 +1455,7 @@ scheduledTimerWithTimeInterval:timerIntvl
 
 - (void)updateForAddedFiles {
 	// check if we're in trashMode
-	if (imgView.image == nil)
+	if (imgView.image == nil && !videoPath)
 		[self redisplayImage];
 	else
 		[self updateInfoFld];
@@ -1472,7 +1562,7 @@ scheduledTimerWithTimeInterval:timerIntvl
 	BOOL b = !item.state;
 	item.state = b;
 	imgView.showActualSize = b;
-	if (b && currentIndex < filenames.count) {
+	if (b && !videoPath && currentIndex < filenames.count) {
 		DYImageInfo *info = [imgCache infoForKey:ResolveAliasToPath(filenames[currentIndex])];
 		if (!info.hasFullSizeImage)
 			[self loadFullSizeImage];
@@ -1480,43 +1570,43 @@ scheduledTimerWithTimeInterval:timerIntvl
 	[self resizeWindowToFit];
 }
 
-- (void)updateStatusOnMainThread:(NSString * (^)(void))f {
+- (void)updateStatusOnMainThread:(NSString * (^)(void))f generation:(NSUInteger)generation {
 	static _Atomic uint64_t statusTime;
 	uint64_t timeStamp = statusTime = mach_absolute_time();
 	dispatch_async(dispatch_get_main_queue(), ^{
-		if (statusTime == timeStamp) {
+		if (statusTime == timeStamp && self->_loadGeneration == generation) {
 			infoFld.stringValue = f() ?: @"";
 			[infoFld sizeToFit];
 		}
 	});
 }
 
-- (void)loadDirectory:(NSString *)path selectedFiles:(NSArray *)selectedFiles subfolders:(BOOL)recurseSubfolders {
-	_stopLoading = NO;
+- (void)loadDirectory:(NSString *)path selectedFiles:(NSArray *)selectedFiles subfolders:(BOOL)recurseSubfolders includingVideos:(BOOL)showVideos generation:(NSUInteger)generation {
 	@autoreleasepool {
 		CreeveyController *appDelegate = (CreeveyController *)NSApp.delegate;
 		NSString *loadingMsg = NSLocalizedString(@"Getting filenames...", @"");
-		[self updateStatusOnMainThread:^NSString *{ return loadingMsg; }];
+		[self updateStatusOnMainThread:^NSString *{ return loadingMsg; } generation:generation];
 		NSMutableArray *files = [NSMutableArray array];
 		if (path && selectedFiles.count <= 1) {
 			NSUInteger i = 0;
 			NSDirectoryEnumerator *e = CreeveyEnumerator(path, recurseSubfolders);
 			for (NSURL *url in e) {
 				@autoreleasepool {
+					if (_loadGeneration != generation) return;
 					if ([appDelegate handledDirectory:url subfolders:recurseSubfolders e:e])
 						continue;
-					if ([appDelegate shouldShowFileInSlideshow:url]) {
+					if ([appDelegate shouldShowFile:url includingVideos:showVideos]) {
 						[files addObject:url.path];
-						if ((++i & 127) == 0) [self updateStatusOnMainThread:^NSString *{ return [NSString stringWithFormat:@"%@ (%lu)", loadingMsg, i]; }];
+						if ((++i & 127) == 0)
+							[self updateStatusOnMainThread:^NSString *{ return [NSString stringWithFormat:@"%@ (%lu)", loadingMsg, i]; } generation:generation];
 					}
-					if (_stopLoading)
-						return;
 				}
 			}
 		} else {
 			if (!path) path = [selectedFiles[0] stringByDeletingLastPathComponent];
 			for (NSString *aPath in selectedFiles) {
-				if ([appDelegate shouldShowFileInSlideshow:[NSURL fileURLWithPath:aPath]])
+				if (_loadGeneration != generation) return;
+				if ([appDelegate shouldShowFile:[NSURL fileURLWithPath:aPath] includingVideos:showVideos])
 					[files addObject:aPath];
 				path = [path commonPrefixWithString:aPath options:0];
 			}
@@ -1524,13 +1614,15 @@ scheduledTimerWithTimeInterval:timerIntvl
 		if (files.count) {
 			[self updateStatusOnMainThread:^NSString *{
 				return [NSString stringWithFormat:NSLocalizedString(@"Sorting %lu filenames…", @""), files.count];
-			}];
+			} generation:generation];
 			[files sortUsingComparator:self.comparator];
 			NSUInteger startIndex = (selectedFiles.count != 1) ? NSNotFound : [files indexOfObject:selectedFiles[0] inSortedRange:NSMakeRange(0, files.count) options:0 usingComparator:_comparator];
-			if (_stopLoading) return;
+			if (_loadGeneration != generation) return;
 			dispatch_async(dispatch_get_main_queue(), ^{
+				if (self->_loadGeneration != generation) return;
 				NSUserDefaults *u = NSUserDefaults.standardUserDefaults;
 				[self setFilenames:files basePath:path wantsSubfolders:recurseSubfolders comparator:_comparator sortOrder:_sortType];
+				self->includesVideos = showVideos;
 				self.autoRotate = [u boolForKey:@"autoRotateByOrientationTag"];
 				self.autoadvanceTime = [u boolForKey:@"slideshowAutoadvance"] ? [u floatForKey:@"slideshowAutoadvanceTime"] : 0;
 				[self startSlideshowAtIndex:startIndex];
@@ -1538,7 +1630,7 @@ scheduledTimerWithTimeInterval:timerIntvl
 		} else {
 			[self updateStatusOnMainThread:^NSString *{
 				return [NSLocalizedString(@"No image files found: ", @"long filepath appended here") stringByAppendingString:path];
-			}];
+			} generation:generation];
 		}
 	}
 }

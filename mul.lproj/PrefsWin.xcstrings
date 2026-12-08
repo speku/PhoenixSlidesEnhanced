@@ -1621,6 +1621,48 @@
         }
       }
     },
+    "SVI-ck-Cel.title" : {
+      "comment" : "Class = \"NSButtonCell\"; title = \"Include videos in the viewer and slideshows\"; ObjectID = \"SVI-ck-Cel\";",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videos in die Bildansicht und Diashows einbeziehen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Include videos in the viewer and slideshows"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incluir vídeos en el visor y en las presentaciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inclure les vidéos dans la visionneuse et les diaporamas"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Includi i video nel visualizzatore e nelle presentazioni"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在檢視器與幻燈片播放中加入影片"
+          }
+        }
+      }
+    },
     "VAP-dl-Cel.title" : {
       "comment" : "Class = \"NSTextFieldCell\"; title = \"GIF duration (seconds)\"; ObjectID = \"VAP-dl-Cel\";",
       "extractionState" : "extracted_with_value",

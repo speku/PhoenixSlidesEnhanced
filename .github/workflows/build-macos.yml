@@ -32,7 +32,7 @@ jobs:
           brew install meson ninja pkgconf nasm
           bash scripts/build-ffmpeg.sh "$RUNNER_TEMP/ffmpeg"
 
-      - name: Verify video preview helpers
+      - name: Verify video and audio helpers
         run: |
           helpers="$RUNNER_TEMP/ffmpeg/Helpers"
           "$helpers/ffmpeg" -hide_banner -hwaccels | grep -Fx videotoolbox
@@ -86,6 +86,16 @@ jobs:
                   frame = decode(path, codec, media_format, 0.3 * duration, 1)
                   assert len(frame) == frame_size and frame[1] > 200, f"{name}: expected a green frame at 30%"
               print(f"{name}: verified poster and hover seek")
+              if codec == "av1":
+                  audio = subprocess.check_output([
+                      helpers / "ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe",
+                      "-i", path, "-map", "0:a:0", "-vn", "-sn", "-dn", "-af", "aresample=async=1:first_pts=0",
+                      "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1",
+                  ])
+                  assert len(audio) % 4 == 0 and abs(len(audio) / (48000 * 4) - duration) < 0.15, (
+                      f"{name}: expected a time-aligned stereo PCM track for slideshow playback"
+                  )
+                  print(f"{name}: verified slideshow audio decode")
           PY
 
       - name: Build universal Release app
