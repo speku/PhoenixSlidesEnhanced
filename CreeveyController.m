@@ -971,6 +971,8 @@ enum {
 	SORT_TYPE,
 	SORT_SIZE,
 	SORT_FILEPATH,
+	SORT_ASCENDING,
+	SORT_DESCENDING,
 	SHOW_FILE_NAMES = 251,
 	AUTO_ROTATE = 261,
 	SLIDESHOW_MENU = 1001,
@@ -994,7 +996,7 @@ enum {
 		}
 		test_t = JPEG_OP;
 	}
-	if (t > SORT_NAME && t <= SORT_FILEPATH)
+	if (t > SORT_NAME && t <= SORT_DESCENDING)
 		test_t = SORT_NAME;
 	if (!creeveyWindows.count) frontWindow = nil;
 	NSUInteger numSelected = frontWindow ? frontWindow.selectedIndexes.count : 0;
@@ -1045,8 +1047,9 @@ enum {
 				: numSelected == 1 && SlideshowIncludesPath(frontWindow.currentSelection.firstObject);
 		case AUTO_ROTATE:
 			return YES;
-		case GET_INFO:
 		case SORT_NAME:
+			return frontWindow && !slidesWindow.isMainWindow;
+		case GET_INFO:
 		case SHOW_FILE_NAMES:
 			return !slidesWindow.isMainWindow;
 		default:
@@ -1055,32 +1058,37 @@ enum {
 }
 
 - (void)updateMenuItemsForSorting:(short int)sortNum {
-	short int sortType = abs(sortNum);
-	NSInteger tag = 200 + sortType;
+	NSInteger tag = SORT_NAME - 1 + abs(sortNum);
 	NSMenu *m = [NSApp.mainMenu itemWithTag:VIEW_MENU].submenu;
-	for (NSInteger i = 201; i <= SORT_FILEPATH; ++i) {
-		NSMenuItem *item = [m itemWithTag:i];
-		if (i == tag) {
-			item.state = sortNum > 0 ? NSControlStateValueOn : NSControlStateValueMixed;
-		} else {
-			item.state = NSControlStateValueOff;
-		}
-	}
+	for (NSInteger i = SORT_NAME; i <= SORT_FILEPATH; ++i)
+		[m itemWithTag:i].state = i == tag ? NSControlStateValueOn : NSControlStateValueOff;
+	[m itemWithTag:SORT_ASCENDING].state = sortNum > 0 ? NSControlStateValueOn : NSControlStateValueOff;
+	[m itemWithTag:SORT_DESCENDING].state = sortNum < 0 ? NSControlStateValueOn : NSControlStateValueOff;
+}
+
+- (void)applyThumbnailSortOrder:(short int)sortOrder {
+	if (!frontWindow || frontWindow.sortOrder == sortOrder) return;
+	[self updateMenuItemsForSorting:sortOrder];
+	[frontWindow changeSortOrder:sortOrder];
+	if (creeveyWindows.count == 1) // save as default if this is the only window
+		[NSUserDefaults.standardUserDefaults setInteger:sortOrder forKey:@"sortBy"];
 }
 
 - (IBAction)sortThumbnails:(id)sender {
 	NSInteger tag = [sender tag];
-	short int oldSort = frontWindow.sortOrder, newSort = tag - 200;
+	short int oldSort = frontWindow.sortOrder, newSort = tag - SORT_NAME + 1;
 	
 	if (newSort == abs(oldSort)) {
 		newSort = -oldSort; // reverse the sort if user selects it again
 	} else {
 		if (tag >= SORT_DATE_MODIFIED && tag <= SORT_ADDED_DATE) newSort = -newSort; // default to reverse sort if sorting by date
 	}
-	[self updateMenuItemsForSorting:newSort];
-	[frontWindow changeSortOrder:newSort];
-	if (creeveyWindows.count == 1) // save as default if this is the only window
-		[NSUserDefaults.standardUserDefaults setInteger:newSort forKey:@"sortBy"];
+	[self applyThumbnailSortOrder:newSort];
+}
+
+- (IBAction)sortThumbnailDirection:(id)sender {
+	short int sortType = abs(frontWindow.sortOrder);
+	[self applyThumbnailSortOrder:[sender tag] == SORT_DESCENDING ? -sortType : sortType];
 }
 
 - (IBAction)doShowFilenames:(id)sender {

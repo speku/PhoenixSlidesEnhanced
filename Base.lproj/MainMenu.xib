@@ -207,7 +207,7 @@ CA
                                     <action selector="sortThumbnails:" target="207" id="852"/>
                                 </connections>
                             </menuItem>
-                            <menuItem title="Sort by File Path" tag="207" alternate="YES" keyEquivalent="1" id="76V-Iq-UDv">
+                            <menuItem title="Sort by File Path" tag="207" keyEquivalent="1" id="76V-Iq-UDv">
                                 <modifierMask key="keyEquivalentModifierMask" control="YES" option="YES" command="YES"/>
                                 <connections>
                                     <action selector="sortThumbnails:" target="207" id="h6F-As-xy4"/>
@@ -241,6 +241,17 @@ CA
                                 <modifierMask key="keyEquivalentModifierMask" control="YES" command="YES"/>
                                 <connections>
                                     <action selector="sortThumbnails:" target="207" id="P2h-tM-EmL"/>
+                                </connections>
+                            </menuItem>
+                            <menuItem isSeparatorItem="YES" id="SdG-rp-001"/>
+                            <menuItem title="Ascending" tag="208" id="SdA-sc-001">
+                                <connections>
+                                    <action selector="sortThumbnailDirection:" target="207" id="SdA-ac-002"/>
+                                </connections>
+                            </menuItem>
+                            <menuItem title="Descending" tag="209" id="SdD-sc-001">
+                                <connections>
+                                    <action selector="sortThumbnailDirection:" target="207" id="SdD-ac-002"/>
                                 </connections>
                             </menuItem>
                             <menuItem isSeparatorItem="YES" id="854"/>

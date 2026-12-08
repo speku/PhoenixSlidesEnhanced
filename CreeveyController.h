@@ -50,6 +50,7 @@ NSDirectoryEnumerator *CreeveyEnumerator(NSString *path, BOOL recurseSubfolders)
 - (IBAction)moveToTrash:(id)sender;
 - (IBAction)transformJpeg:(id)sender;
 - (IBAction)sortThumbnails:(id)sender;
+- (IBAction)sortThumbnailDirection:(id)sender;
 - (IBAction)doShowFilenames:(id)sender;
 - (IBAction)doAutoRotateDisplayedImage:(id)sender;
 
