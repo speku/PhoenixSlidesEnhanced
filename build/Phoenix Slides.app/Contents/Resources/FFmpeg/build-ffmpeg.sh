@@ -58,9 +58,10 @@ export MACOSX_DEPLOYMENT_TARGET=11.5
 workers=$(sysctl -n hw.logicalcpu 2>/dev/null || printf '4\n')
 # MPEG program streams can use the raw MPEG video demuxer to identify their video codec.
 demuxers=avi,matroska,mov,mpegps,mpegvideo
-decoders=av1,dnxhd,dvvideo,ffv1,h263,h264,hevc,huffyuv,libdav1d,mjpeg,mpeg1video,mpeg2video,mpeg4,msmpeg4v1,msmpeg4v2,msmpeg4v3,prores,rawvideo,rv10,rv20,rv30,rv40,snow,theora,vc1,vp6,vp6a,vp6f,vp8,vp9,vvc,wmv1,wmv2,wmv3
-parsers=av1,dnxhd,h264,hevc,mjpeg,mpeg4video,mpegvideo,vc1,vp8,vp9,vvc
-filters=fps,format,hflip,scale,setsar,transpose,vflip
+video_decoders=av1,dnxhd,dvvideo,ffv1,h263,h264,hevc,huffyuv,libdav1d,mjpeg,mpeg1video,mpeg2video,mpeg4,msmpeg4v1,msmpeg4v2,msmpeg4v3,prores,rawvideo,rv10,rv20,rv30,rv40,snow,theora,vc1,vp6,vp6a,vp6f,vp8,vp9,vvc,wmv1,wmv2,wmv3
+audio_decoders=aac,ac3,alac,dca,eac3,flac,mp2,mp3,opus,pcm_alaw,pcm_mulaw,pcm_s16be,pcm_s16le,pcm_s24be,pcm_s24le,pcm_s32be,pcm_s32le,pcm_u8,vorbis
+parsers=aac,ac3,av1,dca,dnxhd,flac,h264,hevc,mjpeg,mpeg4video,mpegaudio,mpegvideo,opus,vc1,vorbis,vp8,vp9,vvc
+filters=aresample,fps,format,hflip,scale,setsar,transpose,vflip
 hwaccels=av1_videotoolbox,h263_videotoolbox,h264_videotoolbox,hevc_videotoolbox,mpeg1_videotoolbox,mpeg2_videotoolbox,mpeg4_videotoolbox,prores_videotoolbox,vp9_videotoolbox
 
 for architecture in "${architectures[@]}"; do
@@ -107,9 +108,9 @@ EOF
       --pkg-config-flags=--static --enable-libdav1d \
       --enable-videotoolbox --enable-hwaccel="$hwaccels" \
       --enable-protocol=file,pipe --enable-demuxer="$demuxers" \
-      --enable-decoder="$decoders" --enable-parser="$parsers" \
+      --enable-decoder="$video_decoders,$audio_decoders" --enable-parser="$parsers" \
       --enable-bsf=extract_extradata \
-      --enable-encoder=rawvideo --enable-muxer=rawvideo \
+      --enable-encoder=pcm_s16le,rawvideo --enable-muxer=pcm_s16le,rawvideo \
       --enable-filter="$filters"
     make -j "$workers" ffmpeg ffprobe
   )

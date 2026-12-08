@@ -22,7 +22,7 @@
 		</data>
 		<key>Resources/Base.lproj/PrefsWin.nib</key>
 		<data>
-		ceEn39+9gZihvB0Duf7qQnH0Lfg=
+		aYL2BZ+unKByfSXTRiZ3rod3/5k=
 		</data>
 		<key>Resources/Base.lproj/ThumbnailContextMenu.nib</key>
 		<data>
@@ -42,7 +42,7 @@
 		</data>
 		<key>Resources/FFmpeg/build-ffmpeg.sh</key>
 		<data>
-		sUtluVZX39jKy+y2WUTPCNQ5Nz4=
+		zrn75ej4mA99VY8OG1dilsCQkTo=
 		</data>
 		<key>Resources/FFmpeg/dav1d-1.5.5.tar.xz</key>
 		<data>
@@ -100,7 +100,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			wStiydGgAgAYWf4qEd69YHIaXnE=
+			ZzMZf7d/48QUJqS04bOawKX4K0E=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -136,7 +136,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			Io14obL5Ef5zWvc+cqu4EUSM/ow=
+			yoPoT9VxDnUDfzWCfM63rv6ydks=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -244,7 +244,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			6DmvH1u2hF0PEi5Doua3MoLGKww=
+			5BBnawmfrh/JrhmDyPvfJf8YEw0=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -280,7 +280,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			YIMnh8CeqrSxyCt/AhVTbSwrn28=
+			BJ3KnUlST6p0zxJzQKxv0inyvoo=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -343,7 +343,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			e/aQ3PUF8s0IXRgb7PTuQQVhEpU=
+			hf12jUAXGQnlXzIy7rkQnqgXYsw=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -370,7 +370,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			BgQ6ZcvsKifLhjinePjW1PQkXbU=
+			+XA5F0OA06N+m0Vl9jctA7vvvCw=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -437,7 +437,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			B7ksviWA+bWxDAwhzbRLQFPP0OI=
+			ug+fm1bzE347f0cda/jj50f+wdk=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -473,7 +473,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			w0ia+4MpcH5yNwS573OwsAu1GV8=
+			yNOV3g3czxDgO8RBt6agXvu+hvQ=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -518,7 +518,7 @@
 		</data>
 		<key>Resources/version.html</key>
 		<data>
-		NqtncMxjvZXrpZ3YAlum89A6ixg=
+		B9D/u7lNFUAs2VQ/v39SXdpiAdE=
 		</data>
 		<key>Resources/zh-Hant.lproj/CreeveyWindow.strings</key>
 		<dict>
@@ -560,7 +560,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			vkouKy+hmO0ia3RbN9PCt4ZfFeU=
+			K98GLduhuJjsvpApSlnJTEpO/oo=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -587,7 +587,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			Ie4cf9AmTlqYc8bmTJ9PjRg/qgo=
+			mKmVRE8ENJS/uZRspV3JyIekOVE=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -617,19 +617,19 @@
 		<dict>
 			<key>cdhash</key>
 			<data>
-			KwRHmXqBrbRz+bjmLK35UWf3Z94=
+			ONyWu+Yq4HWs5DhFAeshDSvsDfM=
 			</data>
 			<key>requirement</key>
-			<string>cdhash H"2b0447997a81adb473f9b8e62cadf95167f767de" or cdhash H"3900c355b6a50d6b09c2bdd813135af81abbeee1"</string>
+			<string>cdhash H"38dc96bbe62ae075ace4384501eb210d2bec0df3" or cdhash H"6c1280fff192fa0dc2378525b3f5f99c0dbd2f5b"</string>
 		</dict>
 		<key>Helpers/ffprobe</key>
 		<dict>
 			<key>cdhash</key>
 			<data>
-			w+D0tUJfrqJ3evHIDZDLHBjQ0Ek=
+			sFuau3YKXd56SW+1Bh+689c8PCo=
 			</data>
 			<key>requirement</key>
-			<string>cdhash H"c3e0f4b5425faea2777af1c80d90cb1c18d0d049" or cdhash H"44f18838fd0870d17c7c11e0b3134fbb596aaa69"</string>
+			<string>cdhash H"b05b9abb760a5dde7a496fb5061fbaf3d73c3c2a" or cdhash H"e7295ee76b64ffa91ec520ee10f5f33c3fc36bb9"</string>
 		</dict>
 		<key>Resources/Assets.car</key>
 		<dict>
@@ -663,7 +663,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			b2UStf3EqNEwmfuLUSgKTmbRQqwCcmH0NQZlQffoVwE=
+			dXbGfxwC30MVZ2SmKBpo7fTDm/yxGJO92RkNx6TZbPM=
 			</data>
 		</dict>
 		<key>Resources/Base.lproj/ThumbnailContextMenu.nib</key>
@@ -698,7 +698,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			RMY1YBKfRsbaJRRj7g7dldKgufASe0Ipq16ON4B83S0=
+			BuWjZygljSY0RWq1LFHv7h9eyPZE5+J1jVz1eFOopXc=
 			</data>
 		</dict>
 		<key>Resources/FFmpeg/dav1d-1.5.5.tar.xz</key>
@@ -769,7 +769,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			PYcKb0p3VJh3P/+YMcSiRXOIu1yu5dQvPak1AQyY7SI=
+			aJjpfm/JR3wIFlnq+Nk2oTynpjhqgZEnv9n7RS66wug=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -805,7 +805,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			wzTeXJcZ/sygypAtmW/FgOu/TXKr9bRD2bEPerLloo4=
+			kSyjNKfI9OlgaAMq27LgsqMxMEz17YBVfotUOcXizgo=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -913,7 +913,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			TgmLrRZJF2dThKd/7SSjqnloBYJLWrqQ59vcZAOrjFg=
+			0HU+VWoqP0gWXw06T/Kg04KBxbgUTxct4HD/kDS6tB4=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -949,7 +949,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			6uUWfeqnb0QGPFGA1hESMrCItltGqzN9C5Bw9ye4uUE=
+			OyqA+niMYRqLJj6cOK0yHN2aDMa12XKGI5yhy7bP3T4=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -1012,7 +1012,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			1WUszrKkvxmVW1iPVuiDHKYOqigaVqznjMH/AIiX+Ys=
+			/22bUx37CTn75gf0cL47PNdK3vRSlXNHx8YQ8jOwZfY=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -1039,7 +1039,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			cPBgrmB1HL306CLWEM1qYrorbrwnOzKate07fBAnjk4=
+			zqHj47t//HTcj7UNU0+tGRHhpBxy0NYGalCf7Z/+zEI=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -1109,7 +1109,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			Qwys+Q3RgPFPzI57yHsZQiEsr9kf1qA5qjATXX1ok/s=
+			F5Mi3hSpCykFFPdqqgaF72ocG6XPOnAnCPSaiUiPVqE=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -1145,7 +1145,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			7fl/qbBjmAQuTXxjwbazbaQ5vXlasPmqZtIO7uvq9jc=
+			Kmxg+tiW0lyrlb2e1Bx2SV6D3iwjVAr4OXZvxymgRfU=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -1207,7 +1207,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			pVQkor6SyOYQh1GqeliuEGb7pIcJcLHg4ap0jAaRrsI=
+			rOU5qIDkJYae1bIHPXvCXsyis5MjZwXcrIYBhfI84MA=
 			</data>
 		</dict>
 		<key>Resources/zh-Hant.lproj/CreeveyWindow.strings</key>
@@ -1250,7 +1250,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			pEhBhiXaOKqi7SgO5UPG0MLkEuy3I4GZj+ds7aWMhjk=
+			AmmlPDUdulLkEPaT+NBdOVzEra0XRrqd6rGqJGltZtU=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -1277,7 +1277,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			FGraOPji/4r+l2/L1AagSFJ2mb9XB9swqrt7f1l50Es=
+			EOgxWUUvDZFbsUC53HKxNc5zpaDMHresp/Gzrwd1KMY=
 			</data>
 			<key>optional</key>
 			<true/>
