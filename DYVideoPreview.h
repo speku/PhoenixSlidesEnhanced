@@ -29,7 +29,13 @@ DYVideoFrameStream *DYStartVideoFrameStream(NSString *resolvedPath, double fract
 
 // Main-thread view for playing a video as a slide. A completed video stays visible until stopped.
 @interface DYSlideshowVideoView : NSView
+@property (nonatomic, readonly) NSTimeInterval playbackDuration; // 0 until known
+@property (nonatomic, readonly) NSTimeInterval playbackTime;
+@property (nonatomic, readonly) BOOL playbackPaused;
+@property (nonatomic, readonly) BOOL playbackEnded;
 - (void)playVideoAtPath:(NSString *)resolvedPath completion:(void (^)(BOOL success))completion;
+- (void)setPlaybackPaused:(BOOL)paused;
+- (void)seekToFraction:(double)fraction;
 - (void)stopPlayback;
 @end
 

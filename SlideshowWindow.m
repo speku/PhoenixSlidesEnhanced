@@ -49,6 +49,33 @@ static BOOL UsingMagicMouse(NSEvent *e) {
 }
 @end
 
+@interface DYSlideshowVideoTimeline : NSSlider
+@property (nonatomic, readonly, getter=isTrackingMouse) BOOL trackingMouse;
+@property (nonatomic, copy) void (^trackingChanged)(DYSlideshowVideoTimeline *, BOOL);
+@end
+@implementation DYSlideshowVideoTimeline
+- (void)mouseDown:(NSEvent *)event {
+	if (!self.enabled) {
+		[super mouseDown:event];
+		return;
+	}
+	double initialFraction = self.doubleValue;
+	_trackingMouse = YES;
+	if (self.trackingChanged) self.trackingChanged(self, YES);
+	[super mouseDown:event];
+	_trackingMouse = NO;
+	if (self.doubleValue != initialFraction) [self sendAction:self.action to:self.target];
+	if (self.trackingChanged) self.trackingChanged(self, NO);
+}
+@end
+
+static NSString *VideoTimeReadout(NSTimeInterval time) {
+	if (!isfinite(time) || time < 0 || time >= (double)NSIntegerMax) return @"–:––";
+	NSInteger seconds = (NSInteger)time;
+	if (seconds >= 3600)
+		return [NSString stringWithFormat:@"%ld:%02ld:%02ld", (long)(seconds / 3600), (long)(seconds / 60 % 60), (long)(seconds % 60)];
+	return [NSString stringWithFormat:@"%ld:%02ld", (long)(seconds / 60), (long)(seconds % 60)];
+}
 
 @interface SlideshowWindow () <DYFileWatcherDelegate, DYImageViewDelegate>
 @property (nonatomic, copy) NSComparator comparator;
@@ -73,6 +100,13 @@ static BOOL UsingMagicMouse(NSEvent *e) {
 	DYSlideshowVideoView *videoView;
 	NSString *videoPath;
 	BOOL videoFinished, videoFailed, includesVideos;
+	NSVisualEffectView *videoControls;
+	NSButton *videoPlayButton;
+	DYSlideshowVideoTimeline *videoTimeline;
+	NSTextField *videoTimeLabel;
+	NSTimer *videoControlsTimer;
+	NSTimeInterval lastVideoControlsActivity;
+	BOOL resumeAfterVideoSeek;
 	NSTextField *infoFld, *catsFld; BOOL hideInfoFld, moreExif;
 	NSTextView *exifFld;
 	
@@ -198,6 +232,7 @@ static BOOL UsingMagicMouse(NSEvent *e) {
 }
 
 - (void)dealloc {
+	[videoControlsTimer invalidate];
 	[NSNotificationCenter.defaultCenter removeObserver:self];
 }
 
@@ -225,6 +260,10 @@ static BOOL UsingMagicMouse(NSEvent *e) {
 	}
 	if (self.visible)
 		[self configureScreen];
+	if (b && videoPath && !videoFailed)
+		[self showVideoControls];
+	else
+		[self removeVideoControls];
 }
 
 - (void)setAutoRotate:(BOOL)b {
@@ -546,7 +585,7 @@ static NSSize BoundingSizeForScreen(NSScreen *screen) {
 
 - (void)runTimer {
 	[self killTimer]; // always remove the old timer
-	if ([self canAutoAdvance] && (!videoPath || videoFinished)) {
+	if ([self canAutoAdvance] && (!videoPath || videoFailed || (!_fullscreenMode && videoFinished))) {
 		//NSLog(@"scheduling timer from %d", currentIndex);
 		autoTimer = [NSTimer
 scheduledTimerWithTimeInterval:timerIntvl
@@ -706,6 +745,7 @@ scheduledTimerWithTimeInterval:timerIntvl
 }
 
 - (void)stopVideoPlayback {
+	[self removeVideoControls];
 	if (!videoPath) return;
 	videoPath = nil;
 	videoFinished = NO;
@@ -734,17 +774,199 @@ scheduledTimerWithTimeInterval:timerIntvl
 			if (!window || ![window->videoPath isEqualToString:resolvedPath]) return;
 			window->videoFinished = YES;
 			if (success) {
-				if ([window canAutoAdvance]) [window jump:1];
+				if ([window canAutoAdvance] && !window->videoTimeline.isTrackingMouse) [window jump:1];
+				else [window updateVideoControls];
 			} else {
 				window->videoFailed = YES;
+				[window removeVideoControls];
 				window->infoFld.hidden = NO;
 				[window updateInfoFld];
 				[window runTimer];
 			}
 		}];
+		if (_fullscreenMode && videoPath && !videoFailed) [self showVideoControls];
 	}
 	[self updateInfoFld];
 	if (!exifFld.enclosingScrollView.hidden) [self updateExifFld];
+}
+
+- (void)installVideoControls {
+	videoControls = [[NSVisualEffectView alloc] initWithFrame:NSZeroRect];
+	videoControls.identifier = @"SlideshowPlaybackControls";
+	videoControls.translatesAutoresizingMaskIntoConstraints = NO;
+	videoControls.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+	videoControls.material = NSVisualEffectMaterialHUDWindow;
+	videoControls.blendingMode = NSVisualEffectBlendingModeWithinWindow;
+	videoControls.state = NSVisualEffectStateActive;
+	videoControls.wantsLayer = YES;
+	videoControls.layer.cornerRadius = 9;
+	videoControls.layer.masksToBounds = YES;
+
+	videoPlayButton = [NSButton buttonWithTitle:@"" target:self action:@selector(toggleVideoPlayback:)];
+	videoPlayButton.identifier = @"SlideshowPlayPause";
+	videoPlayButton.bordered = NO;
+	videoPlayButton.imagePosition = NSImageOnly;
+	videoTimeline = [[DYSlideshowVideoTimeline alloc] initWithFrame:NSZeroRect];
+	videoTimeline.identifier = @"SlideshowVideoPosition";
+	videoTimeline.accessibilityLabel = NSLocalizedString(@"Video position", @"Fullscreen video seek slider");
+	videoTimeline.minValue = 0;
+	videoTimeline.maxValue = 1;
+	videoTimeline.doubleValue = 0;
+	videoTimeline.continuous = YES;
+	videoTimeline.target = self;
+	videoTimeline.action = @selector(seekVideo:);
+	__weak SlideshowWindow *weakSelf = self;
+	videoTimeline.trackingChanged = ^(DYSlideshowVideoTimeline *slider, BOOL tracking) {
+		[weakSelf videoTimeline:slider trackingChanged:tracking];
+	};
+	videoTimeLabel = [NSTextField labelWithString:@""];
+	videoTimeLabel.font = [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightRegular];
+	videoTimeLabel.alignment = NSTextAlignmentRight;
+	[videoTimeLabel setContentHuggingPriority:NSLayoutPriorityDefaultHigh forOrientation:NSLayoutConstraintOrientationHorizontal];
+
+	NSStackView *row = [NSStackView stackViewWithViews:@[videoPlayButton, videoTimeline, videoTimeLabel]];
+	row.translatesAutoresizingMaskIntoConstraints = NO;
+	row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+	row.alignment = NSLayoutAttributeCenterY;
+	row.spacing = 12;
+	row.edgeInsets = NSEdgeInsetsMake(6, 12, 6, 14);
+	row.distribution = NSStackViewDistributionFill;
+	[videoControls addSubview:row];
+	[imgView addSubview:videoControls];
+	NSLayoutConstraint *width = [videoControls.widthAnchor constraintEqualToConstant:480];
+	width.priority = NSLayoutPriorityDefaultHigh;
+	[NSLayoutConstraint activateConstraints:@[
+		width, [videoControls.heightAnchor constraintEqualToConstant:46],
+		[videoControls.centerXAnchor constraintEqualToAnchor:imgView.centerXAnchor],
+		[videoControls.bottomAnchor constraintEqualToAnchor:imgView.bottomAnchor constant:-28],
+		[videoControls.leadingAnchor constraintGreaterThanOrEqualToAnchor:imgView.leadingAnchor constant:16],
+		[videoControls.trailingAnchor constraintLessThanOrEqualToAnchor:imgView.trailingAnchor constant:-16],
+		[row.leadingAnchor constraintEqualToAnchor:videoControls.leadingAnchor],
+		[row.trailingAnchor constraintEqualToAnchor:videoControls.trailingAnchor],
+		[row.topAnchor constraintEqualToAnchor:videoControls.topAnchor],
+		[row.bottomAnchor constraintEqualToAnchor:videoControls.bottomAnchor],
+		[videoPlayButton.widthAnchor constraintEqualToConstant:34],
+		[videoPlayButton.heightAnchor constraintEqualToConstant:34],
+		[videoTimeLabel.widthAnchor constraintGreaterThanOrEqualToConstant:116],
+	]];
+}
+
+- (void)showVideoControls {
+	if (!videoControls) {
+		[self installVideoControls];
+		self.acceptsMouseMovedEvents = YES;
+		__weak SlideshowWindow *weakSelf = self;
+		videoControlsTimer = [NSTimer scheduledTimerWithTimeInterval:0.2 repeats:YES block:^(NSTimer *timer) {
+			[weakSelf updateVideoControls];
+		}];
+		videoControlsTimer.tolerance = 0.05;
+	}
+	lastVideoControlsActivity = NSProcessInfo.processInfo.systemUptime;
+	videoControls.hidden = NO;
+	[self updateVideoControls];
+}
+
+- (void)removeVideoControls {
+	if (!videoControls) return;
+	[videoControlsTimer invalidate];
+	videoControlsTimer = nil;
+	[videoControls removeFromSuperview];
+	videoControls = nil;
+	videoPlayButton = nil;
+	videoTimeline = nil;
+	videoTimeLabel = nil;
+	resumeAfterVideoSeek = NO;
+	self.acceptsMouseMovedEvents = NO;
+}
+
+- (BOOL)videoControlsContainPoint:(NSPoint)windowPoint {
+	return videoControls && !videoControls.hidden &&
+		NSPointInRect([videoControls convertPoint:windowPoint fromView:nil], videoControls.bounds);
+}
+
+- (void)updateVideoControls {
+	if (!videoControls || videoTimeline.isTrackingMouse) return;
+	BOOL ended = videoView.playbackEnded;
+	BOOL paused = videoView.playbackPaused;
+	if (paused || ended) videoControls.hidden = NO;
+	if (videoControls.hidden) return;
+	NSTimeInterval elapsed = videoView.playbackTime;
+	NSResponder *responder = self.firstResponder;
+	BOOL controlFocused = [responder isKindOfClass:NSView.class] && [(NSView *)responder isDescendantOf:videoControls];
+	if (!paused && !ended && elapsed > 0 && !controlFocused &&
+		![self videoControlsContainPoint:self.mouseLocationOutsideOfEventStream] &&
+		NSProcessInfo.processInfo.systemUptime - lastVideoControlsActivity >= 3) {
+		videoControls.hidden = YES;
+		return;
+	}
+
+	NSString *title, *symbol;
+	if (ended) {
+		title = NSLocalizedString(@"Replay", @"Fullscreen video playback button");
+		symbol = @"arrow.counterclockwise";
+	} else if (paused) {
+		title = NSLocalizedString(@"Play", @"Fullscreen video playback button");
+		symbol = @"play.fill";
+	} else {
+		title = NSLocalizedString(@"Pause", @"Fullscreen video playback button");
+		symbol = @"pause.fill";
+	}
+	if (![videoPlayButton.toolTip isEqualToString:title]) {
+		videoPlayButton.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:title];
+		videoPlayButton.toolTip = title;
+		videoPlayButton.accessibilityLabel = title;
+	}
+	NSTimeInterval duration = videoView.playbackDuration;
+	BOOL seekable = isfinite(duration) && duration > 0;
+	videoTimeline.enabled = seekable;
+	videoTimeline.doubleValue = seekable && isfinite(elapsed) ? MAX(0, MIN(1, elapsed / duration)) : 0;
+	[self setVideoTimeLabelWithElapsed:elapsed duration:seekable ? duration : NAN];
+}
+
+- (void)setVideoTimeLabelWithElapsed:(NSTimeInterval)elapsed duration:(NSTimeInterval)duration {
+	NSString *time = [NSString stringWithFormat:@"%@ / %@", VideoTimeReadout(elapsed), VideoTimeReadout(duration)];
+	if (![videoTimeLabel.stringValue isEqualToString:time]) {
+		videoTimeLabel.stringValue = time;
+		videoTimeline.accessibilityValueDescription = time;
+	}
+}
+
+- (void)toggleVideoPlayback:(id)sender {
+	if (!videoControls) return;
+	BOOL pause = !videoView.playbackPaused;
+	if (!pause) videoFinished = NO;
+	[videoView setPlaybackPaused:pause];
+	if (sender == videoPlayButton && NSApp.currentEvent.type == NSEventTypeLeftMouseUp)
+		[self makeFirstResponder:nil];
+	[self showVideoControls];
+}
+
+- (void)seekVideo:(NSSlider *)sender {
+	if (sender != videoTimeline || !sender.enabled) return;
+	if (videoTimeline.isTrackingMouse) {
+		NSTimeInterval duration = videoView.playbackDuration;
+		[self setVideoTimeLabelWithElapsed:duration * sender.doubleValue duration:duration];
+		return;
+	}
+	[videoView seekToFraction:sender.doubleValue];
+	if (sender.doubleValue < 1) videoFinished = NO;
+	[self showVideoControls];
+}
+
+- (void)videoTimeline:(DYSlideshowVideoTimeline *)slider trackingChanged:(BOOL)tracking {
+	if (slider != videoTimeline) return;
+	if (tracking) {
+		resumeAfterVideoSeek = !videoView.playbackPaused;
+		if (resumeAfterVideoSeek) [videoView setPlaybackPaused:YES];
+	} else {
+		if (resumeAfterVideoSeek && !videoView.playbackEnded) {
+			videoFinished = NO;
+			[videoView setPlaybackPaused:NO];
+		}
+		resumeAfterVideoSeek = NO;
+		[self makeFirstResponder:nil];
+		[self showVideoControls];
+	}
 }
 
 - (void)displayImage {
@@ -1072,6 +1294,10 @@ scheduledTimerWithTimeInterval:timerIntvl
 			[self setTimer:1.5];
 			break;
 		case ' ':
+			if (videoControls) {
+				if (!e.ARepeat) [self toggleVideoPlayback:nil];
+				break;
+			}
 			if ([self autoAdvancePending]) {
 				//[self setTimer:0];
 				[self pauseTimer];
@@ -1209,6 +1435,7 @@ scheduledTimerWithTimeInterval:timerIntvl
 // mouse control added for 1.2.2 (2006 Aug)
 
 - (void)mouseDown:(NSEvent *)e {
+	if ([self videoControlsContainPoint:e.locationInWindow]) return;
 	if (imgView.dragMode)
 		return;
 	if (!NSPointInRect(e.locationInWindow, self.contentView.frame))
@@ -1244,8 +1471,13 @@ scheduledTimerWithTimeInterval:timerIntvl
 
 	// override to send right clicks to self
 	if (t == NSEventTypeRightMouseDown)	{
+		if ([self videoControlsContainPoint:e.locationInWindow]) return;
 		[self rightMouseDown:e];
 		return;
+	}
+	if (t == NSEventTypeMouseMoved && videoControls) {
+		if (videoControls.hidden) [self showVideoControls];
+		else lastVideoControlsActivity = NSProcessInfo.processInfo.systemUptime;
 	}
 	// but trapping help key here doesn't work
 
@@ -1259,7 +1491,7 @@ scheduledTimerWithTimeInterval:timerIntvl
 }
 
 - (void)scrollWheel:(NSEvent *)e {
-	if (UsingMagicMouse(e)) return;
+	if (UsingMagicMouse(e) || [self videoControlsContainPoint:e.locationInWindow]) return;
 	float y = e.deltaY;
 	int sign = y < 0 ? 1 : -1;
 	[self jump:sign*(floor(fabs(y)/7.0)+1)];

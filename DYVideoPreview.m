@@ -23,6 +23,7 @@ BOOL DYVideoUsesFrameStreamByDefault(NSString *resolvedPath) {
 @property (atomic, strong) NSTask *task;
 @property (nonatomic, readonly, getter=isCancelled) BOOL cancelled;
 - (BOOL)waitUntilPresentationTime:(dispatch_time_t)deadline;
+- (void)wakePresentationWait;
 - (void)deliverFrameData:(NSData *)data size:(NSSize)size handler:(void (^)(CGImageRef))handler;
 @end
 
@@ -31,12 +32,12 @@ static CGImageRef CreateFrameImage(NSData *data, NSSize size) CF_RETURNS_RETAINE
 @implementation DYVideoFrameStream {
 	_Atomic BOOL _cancelled;
 	_Atomic BOOL _framePending;
-	dispatch_semaphore_t _cancelSignal;
+	dispatch_semaphore_t _presentationSignal;
 }
 
 - (instancetype)init {
 	if (self = [super init])
-		_cancelSignal = dispatch_semaphore_create(0);
+		_presentationSignal = dispatch_semaphore_create(0);
 	return self;
 }
 
@@ -46,14 +47,18 @@ static CGImageRef CreateFrameImage(NSData *data, NSSize size) CF_RETURNS_RETAINE
 
 - (void)cancel {
 	if (atomic_exchange(&_cancelled, YES)) return;
-	dispatch_semaphore_signal(_cancelSignal);
+	[self wakePresentationWait];
 	NSTask *task = self.task;
 	if (task.running) [task terminate];
 }
 
 - (BOOL)waitUntilPresentationTime:(dispatch_time_t)deadline {
-	dispatch_semaphore_wait(_cancelSignal, deadline);
+	dispatch_semaphore_wait(_presentationSignal, deadline);
 	return !self.isCancelled;
+}
+
+- (void)wakePresentationWait {
+	dispatch_semaphore_signal(_presentationSignal);
 }
 
 - (void)deliverFrameData:(NSData *)data size:(NSSize)size handler:(void (^)(CGImageRef))handler {
@@ -734,7 +739,10 @@ static BOOL WaitForSlideshowTime(AVSampleBufferRenderSynchronizer *clock, double
 	while (!stream.isCancelled) {
 		double remaining = time - CMTimeGetSeconds(clock.currentTime);
 		if (remaining <= 0) return YES;
-		[stream waitUntilPresentationTime:dispatch_time(DISPATCH_TIME_NOW, MIN(remaining, 0.01) * NSEC_PER_SEC)];
+		// UI rate changes wake both workers immediately. Poll slowly during an audio interruption.
+		double delay = clock.rate == 0 ? 0.25 : MIN(remaining, 0.01);
+		dispatch_time_t deadline = dispatch_time(DISPATCH_TIME_NOW, delay * NSEC_PER_SEC);
+		[stream waitUntilPresentationTime:deadline];
 	}
 	return NO;
 }
@@ -756,13 +764,19 @@ static CMSampleBufferRef CreateSlideshowAudioBuffer(NSData *data, CMAudioFormatD
 	return buffer;
 }
 
-static void DecodeSlideshowAudio(NSString *path, double startTime, AVSampleBufferRenderSynchronizer *clock,
+static void DecodeSlideshowAudio(NSString *path, double startTime, BOOL needsPreroll, AVSampleBufferRenderSynchronizer *clock,
 								 AVSampleBufferAudioRenderer *renderer, DYVideoFrameStream *stream,
 								 dispatch_semaphore_t firstAudio) {
 	NSMutableArray<NSString *> *arguments = [@[@"-v", @"error", @"-nostdin", @"-protocol_whitelist", @"file,pipe"] mutableCopy];
-	if (startTime > 0)
-		[arguments addObjectsFromArray:@[@"-ss", [NSString stringWithFormat:@"%.6f", startTime]]];
-	[arguments addObjectsFromArray:@[@"-i", path, @"-map", @"0:a:0", @"-vn", @"-sn", @"-dn",
+	// Use the same input seek and discard as the video decoder for MPEG program streams.
+	double preroll = needsPreroll ? MIN(startTime, 2.0) : 0;
+	double inputSeekTime = startTime - preroll;
+	if (inputSeekTime > 0)
+		[arguments addObjectsFromArray:@[@"-ss", [NSString stringWithFormat:@"%.6f", inputSeekTime]]];
+	[arguments addObjectsFromArray:@[@"-i", path]];
+	if (preroll > 0)
+		[arguments addObjectsFromArray:@[@"-ss", [NSString stringWithFormat:@"%.6f", preroll]]];
+	[arguments addObjectsFromArray:@[@"-map", @"0:a:0", @"-vn", @"-sn", @"-dn",
 		@"-af", @"aresample=async=1:first_pts=0", @"-ac", @"2", @"-ar", @"48000",
 		@"-c:a", @"pcm_s16le", @"-f", @"s16le", @"pipe:1"]];
 	AudioStreamBasicDescription description = {
@@ -809,7 +823,8 @@ static void DecodeSlideshowAudio(NSString *path, double startTime, AVSampleBuffe
 static void StartSlideshowFrameStream(NSString *path, double fraction, NSSize maximumSize,
 									  DYVideoFrameStream *video, DYVideoFrameStream *audio,
 									  AVSampleBufferRenderSynchronizer *clock, AVSampleBufferAudioRenderer *renderer,
-									  void (^frameHandler)(CGImageRef), void (^completion)(BOOL)) {
+									  void (^metadataHandler)(double duration, double startTime),
+									  void (^frameHandler)(CGImageRef, BOOL firstFrame), void (^completion)(BOOL)) {
 	// Keep long-running playback off the thumbnail worker queue.
 	dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
 	dispatch_async(queue, ^{
@@ -821,27 +836,41 @@ static void StartSlideshowFrameStream(NSString *path, double fraction, NSSize ma
 				return;
 			}
 			double startTime = VideoSeekTime(info, fraction);
+			dispatch_async(dispatch_get_main_queue(), ^{
+				if (!video.isCancelled) metadataHandler(info->duration, startTime);
+			});
+			if (!clock) {
+				// A seek to 100% displays the last frame without advancing the slideshow.
+				NSData *lastFrame = ReadFrameAtTime(path, info, startTime, size, video);
+				if (lastFrame) [video deliverFrameData:lastFrame size:size handler:^(CGImageRef frame) { frameHandler(frame, YES); }];
+				return;
+			}
 			dispatch_semaphore_t firstAudio = dispatch_semaphore_create(0);
 			dispatch_group_t audioFinished = dispatch_group_create();
 			dispatch_group_async(audioFinished, queue, ^{
-				DecodeSlideshowAudio(path, startTime, clock, renderer, audio, firstAudio);
+				DecodeSlideshowAudio(path, startTime, info->isMPEGProgramStream, clock, renderer, audio, firstAudio);
 			});
+			BOOL (^presentFirstFrame)(NSData *) = ^BOOL(NSData *data) {
+				// A missing or slow audio track must not stall video startup.
+				dispatch_semaphore_wait(firstAudio, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2));
+				if (video.isCancelled) return NO;
+				[video deliverFrameData:data size:size handler:^(CGImageRef frame) { frameHandler(frame, YES); }];
+				return YES;
+			};
+			void (^presentFrame)(CGImageRef) = ^(CGImageRef frame) { frameHandler(frame, NO); };
 			NSUInteger frameCount = 0;
 			BOOL success = DecodeVideoFramesWithFallback(path, info, startTime, size, video, ^BOOL(NSData *data, NSUInteger index) {
-				if (!index) {
-					// A missing or slow audio track must not stall video startup.
-					dispatch_semaphore_wait(firstAudio, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2));
-					if (video.isCancelled) return NO;
-					[video deliverFrameData:data size:size handler:^(CGImageRef frame) {
-						frameHandler(frame);
-						[clock setRate:1 time:kCMTimeZero];
-					}];
-					return YES;
-				}
+				if (!index) return presentFirstFrame(data);
 				if (!WaitForSlideshowTime(clock, (double)index / PreviewFrameRate, video)) return NO;
-				[video deliverFrameData:data size:size handler:frameHandler];
+				[video deliverFrameData:data size:size handler:presentFrame];
 				return YES;
 			}, &frameCount);
+			if (!frameCount && startTime > 0 && !video.isCancelled) {
+				// A seek into an audio tail can start after the last video frame.
+				NSData *lastFrame = ReadFrameAtTime(path, info, startTime, size, video);
+				success = lastFrame && presentFirstFrame(lastFrame);
+				if (success) frameCount = 1;
+			}
 			if (success) WaitForSlideshowTime(clock, (double)frameCount / PreviewFrameRate, video);
 			else [audio cancel];
 			dispatch_group_notify(audioFinished, dispatch_get_main_queue(), ^{
@@ -863,17 +892,41 @@ static void *SlideshowVideoStatusContext = &SlideshowVideoStatusContext;
 	DYVideoFrameStream *_videoStream, *_audioStream;
 	AVSampleBufferRenderSynchronizer *_playbackClock;
 	AVSampleBufferAudioRenderer *_audioRenderer;
+	BOOL _playbackFailed, _fallbackReady;
+	NSUInteger _nativeSeekID;
+	double _nativeSeekTime, _fallbackDuration, _streamStartTime;
+	CFTimeInterval _nativeSeekCompletedAt;
 }
+@synthesize playbackPaused = _playbackPaused, playbackEnded = _playbackEnded;
 
 - (NSView *)hitTest:(NSPoint)point {
 	// Navigation and gestures are handled by the slideshow's image view.
 	return nil;
 }
 
+- (NSTimeInterval)playbackDuration {
+	double duration = _player ? CMTimeGetSeconds(_player.currentItem.duration) : _fallbackDuration;
+	return isfinite(duration) && duration > 0 ? duration : 0;
+}
+
+- (NSTimeInterval)playbackTime {
+	double duration = self.playbackDuration;
+	if (_playbackEnded) return duration;
+	double time;
+	if (_player) {
+		time = isfinite(_nativeSeekTime) ? _nativeSeekTime : CMTimeGetSeconds(_player.currentTime);
+	} else {
+		double elapsed = _fallbackReady ? CMTimeGetSeconds(_playbackClock.currentTime) : 0;
+		time = _streamStartTime + (isfinite(elapsed) ? elapsed : 0);
+	}
+	return isfinite(time) ? MIN(duration, MAX(0, time)) : 0;
+}
+
 - (void)playVideoAtPath:(NSString *)path completion:(void (^)(BOOL))completion {
 	[self stopPlayback];
 	_path = [path copy];
 	_completion = [completion copy];
+	_playbackPaused = NO;
 	self.wantsLayer = YES;
 	AVPlayerItem *item = [AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:path isDirectory:NO]];
 	_player = [AVPlayer playerWithPlayerItem:item];
@@ -887,7 +940,10 @@ static void *SlideshowVideoStatusContext = &SlideshowVideoStatusContext;
 	_endObserver = [center addObserverForName:AVPlayerItemDidPlayToEndTimeNotification object:item
 		queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *notification) {
 			DYSlideshowVideoView *view = weakSelf;
-			if (!view || view->_player.currentItem != item) return;
+			if (!view || view->_player.currentItem != item || isfinite(view->_nativeSeekTime) || view->_playbackEnded) return;
+			// An EOF notification can be queued before a seek that has since completed.
+			if (CACurrentMediaTime() - view->_nativeSeekCompletedAt < 0.25 &&
+				view.playbackTime + 0.1 < view.playbackDuration) return;
 			if (view->_playerLayer.readyForDisplay) [view finishPlayback:YES];
 			else [view fallBackFromItem:item];
 		}];
@@ -897,6 +953,66 @@ static void *SlideshowVideoStatusContext = &SlideshowVideoStatusContext;
 		}];
 	[item addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionInitial context:SlideshowVideoStatusContext];
 	[_player play];
+}
+
+- (void)setPlaybackPaused:(BOOL)paused {
+	if (!_path || _playbackFailed || _playbackPaused == paused) return;
+	if (!paused && _playbackEnded) [self seekToFraction:0];
+	_playbackPaused = paused;
+	if (_player) [self updateNativePlaybackRate];
+	else [self updateFallbackPlaybackRate];
+}
+
+- (void)seekToFraction:(double)fraction {
+	double duration = self.playbackDuration;
+	if (!_path || _playbackFailed || !duration || !isfinite(fraction)) return;
+	fraction = MAX(0, MIN(1, fraction));
+	_playbackEnded = fraction == 1;
+	if (_playbackEnded) _playbackPaused = YES;
+	if (_player) [self seekNativeToTime:duration * fraction];
+	else [self startFallbackAtFraction:fraction];
+}
+
+- (void)seekNativeToTime:(double)time {
+	// Seeking right to the end can leave the layer with no frame to draw.
+	double displayTime = _playbackEnded ? MAX(0, time - 1.0 / 120) : time;
+	_nativeSeekTime = time;
+	NSUInteger seekID = ++_nativeSeekID;
+	AVPlayerItem *item = _player.currentItem;
+	[_player pause];
+	[item cancelPendingSeeks];
+	__weak typeof(self) weakSelf = self;
+	[_player seekToTime:CMTimeMakeWithSeconds(displayTime, 60000) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero
+		completionHandler:^(BOOL finished) {
+			dispatch_async(dispatch_get_main_queue(), ^{
+				DYSlideshowVideoView *view = weakSelf;
+				if (!view || view->_nativeSeekID != seekID || view->_player.currentItem != item) return;
+				if (!finished) {
+					[view fallBackFromItem:item];
+					return;
+				}
+				view->_nativeSeekTime = NAN;
+				view->_nativeSeekCompletedAt = CACurrentMediaTime();
+				[view updateNativePlaybackRate];
+				if (view->_playbackPaused) [view checkFirstFrameOfItem:item afterPausedSeek:YES];
+			});
+		}];
+}
+
+- (void)updateNativePlaybackRate {
+	if (_playbackPaused || isfinite(_nativeSeekTime)) {
+		[_player pause];
+	} else {
+		[_player play];
+		[self checkFirstFrameOfItem:_player.currentItem afterPausedSeek:NO];
+	}
+}
+
+- (void)updateFallbackPlaybackRate {
+	if (!_fallbackReady) return;
+	[_playbackClock setRate:_playbackPaused ? 0 : 1 time:kCMTimeInvalid];
+	[_videoStream wakePresentationWait];
+	[_audioStream wakePresentationWait];
 }
 
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
@@ -910,66 +1026,100 @@ static void *SlideshowVideoStatusContext = &SlideshowVideoStatusContext;
 		DYSlideshowVideoView *view = weakSelf;
 		if (!view || view->_player.currentItem != item) return;
 		if (item.status == AVPlayerItemStatusFailed) [view fallBackFromItem:item];
-		else if (item.status == AVPlayerItemStatusReadyToPlay) [view checkFirstFrameOfItem:item];
+		else if (item.status == AVPlayerItemStatusReadyToPlay) [view checkFirstFrameOfItem:item afterPausedSeek:NO];
 	});
 }
 
-- (void)checkFirstFrameOfItem:(AVPlayerItem *)item {
-	if (_playerLayer.readyForDisplay) return;
+- (void)checkFirstFrameOfItem:(AVPlayerItem *)item afterPausedSeek:(BOOL)pausedSeek {
+	if (item.status != AVPlayerItemStatusReadyToPlay || (!pausedSeek && _playbackPaused) ||
+		isfinite(_nativeSeekTime) || _playerLayer.readyForDisplay) return;
 	__weak typeof(self) weakSelf = self;
+	NSUInteger seekID = _nativeSeekID;
 	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
 		DYSlideshowVideoView *view = weakSelf;
-		if (view && view->_player.currentItem == item && !view->_playerLayer.readyForDisplay)
+		if (view && view->_player.currentItem == item && view->_nativeSeekID == seekID &&
+			(pausedSeek || !view->_playbackPaused) &&
+			!isfinite(view->_nativeSeekTime) && !view->_playerLayer.readyForDisplay)
 			[view fallBackFromItem:item];
 	});
 }
 
 - (void)fallBackFromItem:(AVPlayerItem *)item {
-	if (_player.currentItem != item || !_completion) return;
-	double duration = CMTimeGetSeconds(item.duration);
-	double elapsed = CMTimeGetSeconds(item.currentTime);
-	double fraction = _playerLayer.readyForDisplay && isfinite(duration) && duration > elapsed && elapsed > 0 ? elapsed / duration : 0;
+	if (_player.currentItem != item || _playbackFailed) return;
+	double duration = self.playbackDuration;
+	double fraction = duration && (_playerLayer.readyForDisplay || isfinite(_nativeSeekTime) || _nativeSeekCompletedAt > 0)
+		? self.playbackTime / duration : 0;
 	[self stopNativePlayback];
-	_frameLayer = [CALayer layer];
-	_frameLayer.contentsGravity = kCAGravityResizeAspect;
-	_frameLayer.frame = self.bounds;
-	_frameLayer.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
-	[self.layer addSublayer:_frameLayer];
+	_fallbackDuration = duration;
+	[self startFallbackAtFraction:fraction];
+}
+
+- (void)startFallbackAtFraction:(double)fraction {
+	[self stopFramePlayback];
+	_streamStartTime = _fallbackDuration * fraction;
+	if (!_frameLayer) {
+		_frameLayer = [CALayer layer];
+		_frameLayer.contentsGravity = kCAGravityResizeAspect;
+		_frameLayer.frame = self.bounds;
+		_frameLayer.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
+		[self.layer addSublayer:_frameLayer];
+	}
 	NSSize maximumSize = [self convertRectToBacking:self.bounds].size;
 	_videoStream = [[DYVideoFrameStream alloc] init];
-	_audioStream = [[DYVideoFrameStream alloc] init];
-	_playbackClock = [[AVSampleBufferRenderSynchronizer alloc] init];
-	_playbackClock.delaysRateChangeUntilHasSufficientMediaData = NO;
-	_audioRenderer = [[AVSampleBufferAudioRenderer alloc] init];
-	[_playbackClock addRenderer:_audioRenderer];
-	[_playbackClock setRate:0 time:kCMTimeZero];
+	if (!_playbackEnded) {
+		_audioStream = [[DYVideoFrameStream alloc] init];
+		_playbackClock = [[AVSampleBufferRenderSynchronizer alloc] init];
+		_playbackClock.delaysRateChangeUntilHasSufficientMediaData = NO;
+		_audioRenderer = [[AVSampleBufferAudioRenderer alloc] init];
+		[_playbackClock addRenderer:_audioRenderer];
+		[_playbackClock setRate:0 time:kCMTimeZero];
+	}
 	__weak typeof(self) weakSelf = self;
-	StartSlideshowFrameStream(_path, fraction, maximumSize, _videoStream, _audioStream, _playbackClock, _audioRenderer, ^(CGImageRef frame) {
-		DYSlideshowVideoView *view = weakSelf;
-		if (!view) return;
-		[CATransaction begin];
-		[CATransaction setDisableActions:YES];
-		view->_frameLayer.contents = (__bridge id)frame;
-		[CATransaction commit];
-	}, ^(BOOL success) {
-		[weakSelf finishPlayback:success];
-	});
+	StartSlideshowFrameStream(_path, fraction, maximumSize, _videoStream, _audioStream, _playbackClock, _audioRenderer,
+		^(double duration, double startTime) {
+			DYSlideshowVideoView *view = weakSelf;
+			if (view) {
+				view->_fallbackDuration = duration;
+				view->_streamStartTime = startTime;
+			}
+		}, ^(CGImageRef frame, BOOL firstFrame) {
+			DYSlideshowVideoView *view = weakSelf;
+			if (!view) return;
+			[CATransaction begin];
+			[CATransaction setDisableActions:YES];
+			view->_frameLayer.contents = (__bridge id)frame;
+			[CATransaction commit];
+			if (firstFrame) {
+				view->_fallbackReady = YES;
+				[view updateFallbackPlaybackRate];
+			}
+		}, ^(BOOL success) {
+			[weakSelf finishPlayback:success];
+		});
 }
 
 - (void)finishPlayback:(BOOL)success {
+	if (_playbackFailed || (_playbackEnded && success)) return;
+	BOOL notifyCompletion = !success || !_playbackPaused;
 	void (^completion)(BOOL) = _completion;
-	_completion = nil;
+	_playbackPaused = YES;
+	_playbackEnded = success;
+	_playbackFailed = !success;
+	[_player pause];
 	[self stopFramePlayback];
-	if (completion) completion(success);
+	if (notifyCompletion && completion) completion(success);
 }
 
 - (void)stopNativePlayback {
 	if (!_player) return;
+	_nativeSeekTime = NAN;
+	++_nativeSeekID;
 	NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
 	[center removeObserver:_endObserver];
 	[center removeObserver:_failedObserver];
 	_endObserver = _failedObserver = nil;
 	[_player.currentItem removeObserver:self forKeyPath:@"status" context:SlideshowVideoStatusContext];
+	[_player.currentItem cancelPendingSeeks];
 	[_player pause];
 	_playerLayer.player = nil;
 	[_playerLayer removeFromSuperlayer];
@@ -982,6 +1132,11 @@ static void *SlideshowVideoStatusContext = &SlideshowVideoStatusContext;
 	[self stopNativePlayback];
 	[self stopFramePlayback];
 	_path = nil;
+	_nativeSeekTime = NAN;
+	_nativeSeekCompletedAt = 0;
+	_fallbackDuration = _streamStartTime = 0;
+	_playbackPaused = YES;
+	_playbackEnded = _playbackFailed = NO;
 	[_frameLayer removeFromSuperlayer];
 	_frameLayer = nil;
 }
@@ -995,6 +1150,7 @@ static void *SlideshowVideoStatusContext = &SlideshowVideoStatusContext;
 	_audioRenderer = nil;
 	_videoStream = nil;
 	_audioStream = nil;
+	_fallbackReady = NO;
 }
 
 - (void)dealloc {
