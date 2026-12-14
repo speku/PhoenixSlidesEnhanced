@@ -96,10 +96,10 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
 - (NSView *)hitTest:(NSPoint)point { return nil; }
 @end
 
-@interface DYThumbnailVideoFrameView : NSImageView
+@interface DYThumbnailImageView : NSImageView
 @end
 
-@implementation DYThumbnailVideoFrameView
+@implementation DYThumbnailImageView
 - (NSView *)hitTest:(NSPoint)point { return nil; }
 @end
 
@@ -108,7 +108,7 @@ static NSRect ScaledCenteredRect(NSSize sourceSize, NSRect boundsRect) {
 @property (nonatomic) NSRect rect;
 @property (nonatomic) NSSize regenerationSize;
 @property (nonatomic) BOOL failed;
-@property (nonatomic, strong) DYThumbnailVideoFrameView *view;
+@property (nonatomic, strong) DYThumbnailImageView *view;
 @end
 
 @implementation DYVisibleVideoGIF
@@ -163,7 +163,10 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	NSMutableArray *_movedUrls, *_originPaths;
 	id __weak _appDelegate;
 
-	NSTrackingArea *_videoTrackingArea;
+	NSTrackingArea *_thumbnailTrackingArea;
+	NSString *_gifPreviewFilename;
+	NSUInteger _gifPreviewIndex;
+	DYThumbnailImageView *_gifPreviewView;
 	NSString *_videoCandidateFilename, *_videoCandidatePath;
 	NSString *_videoPreviewFilename, *_videoPreviewPath;
 	NSUInteger _videoPreviewIndex;
@@ -351,21 +354,21 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 - (BOOL)canBecomeKeyView { return YES; }
 - (BOOL)isFlipped { return YES; }
 
-#pragma mark video previews
+#pragma mark thumbnail previews
 
 - (void)updateTrackingAreas {
 	[super updateTrackingAreas];
-	if (_videoTrackingArea) return;
+	if (_thumbnailTrackingArea) return;
 	NSTrackingAreaOptions options = NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved |
 		NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect;
-	_videoTrackingArea = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:self userInfo:nil];
-	[self addTrackingArea:_videoTrackingArea];
+	_thumbnailTrackingArea = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:self userInfo:nil];
+	[self addTrackingArea:_thumbnailTrackingArea];
 }
 
 - (void)viewWillMoveToWindow:(NSWindow *)newWindow {
 	if (self.window != newWindow) {
 		_videoMouseDownEvent = nil;
-		[self stopVideoPreview];
+		[self stopThumbnailPreviews];
 		[self clearVideoThumbnailGIFs];
 		[NSNotificationCenter.defaultCenter removeObserver:self name:NSWindowDidResignKeyNotification object:self.window];
 		[NSNotificationCenter.defaultCenter removeObserver:self name:NSWindowDidChangeOcclusionStateNotification object:self.window];
@@ -393,7 +396,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 - (void)viewDidHide {
 	[super viewDidHide];
 	_videoMouseDownEvent = nil;
-	[self stopVideoPreview];
+	[self stopThumbnailPreviews];
 	[self clearVideoThumbnailGIFs];
 }
 
@@ -404,11 +407,11 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 
 - (void)videoPreviewWindowDidResignKey:(NSNotification *)notification {
 	_videoMouseDownEvent = nil;
-	[self stopVideoPreview];
+	[self stopThumbnailPreviews];
 }
 
 - (void)videoPreviewClipViewDidScroll:(NSNotification *)notification {
-	[self refreshVideoPreviewGeometry];
+	[self refreshThumbnailPreviewGeometry];
 	[self scheduleVideoGIFRefresh];
 }
 
@@ -425,6 +428,78 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 - (BOOL)point:(NSPoint)point isInsideThumbnailAtIndex:(NSUInteger)index {
 	return index < numCells && NSPointInRect(point, self.visibleRect) &&
 		NSPointInRect(point, [self imageRectForIndex:index]);
+}
+
+- (void)stopThumbnailPreviews {
+	[self stopGIFPreview];
+	[self stopVideoPreview];
+}
+
+- (void)refreshThumbnailPreviewGeometry {
+	[self refreshGIFPreviewGeometry];
+	[self refreshVideoPreviewGeometry];
+}
+
+#pragma mark GIF hover preview
+
+- (void)showGIFPreviewAtIndex:(NSUInteger)index {
+	NSString *filename = filenames[index];
+	if (_gifPreviewIndex != index || ![_gifPreviewFilename isEqualToString:filename]) [self stopGIFPreview];
+	if (_gifPreviewView) return;
+
+	NSImage *thumbnail = images[index];
+	if (thumbnail == loadingImage) {
+		_gifPreviewIndex = index;
+		_gifPreviewFilename = filename;
+		return;
+	}
+	NSImageRep *rep = thumbnail.representations.firstObject;
+	if (![rep isKindOfClass:NSBitmapImageRep.class] ||
+		[[(NSBitmapImageRep *)rep valueForProperty:NSImageFrameCount] integerValue] <= 1) {
+		[self stopGIFPreview];
+		return;
+	}
+
+	// Give playback its own representation so changing frames cannot affect the shared thumbnail.
+	NSBitmapImageRep *animation = [rep copy];
+	[animation setProperty:NSImageCurrentFrame withValue:@0];
+	NSImage *image = [[NSImage alloc] initWithSize:thumbnail.size];
+	[image addRepresentation:animation];
+	_gifPreviewIndex = index;
+	_gifPreviewFilename = filename;
+	_gifPreviewView = [[DYThumbnailImageView alloc] initWithFrame:[self imageRectForIndex:index]];
+	_gifPreviewView.image = image;
+	_gifPreviewView.imageScaling = NSImageScaleProportionallyDown;
+	[self addSubview:_gifPreviewView];
+	_gifPreviewView.animates = YES;
+	[self setNeedsDisplayInRect:_gifPreviewView.frame];
+}
+
+- (void)stopGIFPreview {
+	_gifPreviewFilename = nil;
+	if (!_gifPreviewView) return;
+	NSRect rect = _gifPreviewView.frame;
+	_gifPreviewView.animates = NO;
+	[_gifPreviewView removeFromSuperview];
+	_gifPreviewView = nil;
+	[self setNeedsDisplayInRect:rect];
+}
+
+- (void)refreshGIFPreviewGeometry {
+	if (!_gifPreviewFilename) return;
+	NSPoint mouseLocation = [self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil];
+	if (![self point:mouseLocation isInsideThumbnailAtIndex:_gifPreviewIndex] ||
+		![_gifPreviewFilename isEqualToString:filenames[_gifPreviewIndex]]) {
+		[self stopGIFPreview];
+	} else {
+		_gifPreviewView.frame = [self imageRectForIndex:_gifPreviewIndex];
+	}
+}
+
+- (void)resumeGIFPreviewAfterLoadingIndex:(NSUInteger)index {
+	if (!_gifPreviewFilename || _gifPreviewIndex != index) return;
+	[self refreshGIFPreviewGeometry];
+	if (_gifPreviewFilename) [self showGIFPreviewAtIndex:index];
 }
 
 #pragma mark video thumbnail autoplay
@@ -474,7 +549,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 }
 
 - (void)updateVideoGIFVisibilityForFilename:(NSString *)filename {
-	DYThumbnailVideoFrameView *view = _visibleVideoGIFs[filename].view;
+	DYThumbnailImageView *view = _visibleVideoGIFs[filename].view;
 	if (!view) return;
 	BOOL showsLivePreview = _videoPreviewView && [_videoPreviewFilename isEqualToString:filename];
 	view.hidden = showsLivePreview;
@@ -501,7 +576,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 			entry.failed = image == nil;
 			if (image) {
 				if (!entry.view) {
-					entry.view = [[DYThumbnailVideoFrameView alloc] initWithFrame:entry.rect];
+					entry.view = [[DYThumbnailImageView alloc] initWithFrame:entry.rect];
 					entry.view.imageScaling = NSImageScaleProportionallyUpOrDown;
 					[matrix addSubview:entry.view positioned:NSWindowBelow relativeTo:nil];
 				}
@@ -596,18 +671,24 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 						  fromFraction:_videoPreviewFraction scrubbing:NO];
 }
 
-- (void)updateVideoPreviewAtPoint:(NSPoint)point modifierFlags:(NSEventModifierFlags)flags {
+- (void)updateThumbnailPreviewAtPoint:(NSPoint)point modifierFlags:(NSEventModifierFlags)flags {
 	if (_videoMouseDownEvent) return;
 	if (!self.window.keyWindow || self.hiddenOrHasHiddenAncestor || numCells == 0) {
-		[self stopVideoPreview];
+		[self stopThumbnailPreviews];
 		return;
 	}
 	NSUInteger index = [self point2cellnum:point];
-	NSString *videoPath = index < numCells ? [self videoPathForIndex:index] : nil;
-	if (!videoPath || ![self point:point isInsideThumbnailAtIndex:index]) {
-		[self stopVideoPreview];
+	if (![self point:point isInsideThumbnailAtIndex:index]) {
+		[self stopThumbnailPreviews];
 		return;
 	}
+	NSString *videoPath = [self videoPathForIndex:index];
+	if (!videoPath) {
+		[self stopVideoPreview];
+		[self showGIFPreviewAtIndex:index];
+		return;
+	}
+	[self stopGIFPreview];
 	NSEventModifierFlags modifier = VideoScrubModifier();
 	if (flags & modifier) {
 		[self showVideoPreviewAtIndex:index resolvedPath:videoPath
@@ -621,15 +702,15 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 }
 
 - (void)mouseEntered:(NSEvent *)event {
-	[self updateVideoPreviewAtPoint:[self convertPoint:event.locationInWindow fromView:nil] modifierFlags:event.modifierFlags];
+	[self updateThumbnailPreviewAtPoint:[self convertPoint:event.locationInWindow fromView:nil] modifierFlags:event.modifierFlags];
 }
 
 - (void)mouseMoved:(NSEvent *)event {
-	[self updateVideoPreviewAtPoint:[self convertPoint:event.locationInWindow fromView:nil] modifierFlags:event.modifierFlags];
+	[self updateThumbnailPreviewAtPoint:[self convertPoint:event.locationInWindow fromView:nil] modifierFlags:event.modifierFlags];
 }
 
 - (void)mouseExited:(NSEvent *)event {
-	[self stopVideoPreview];
+	[self stopThumbnailPreviews];
 }
 
 - (void)cancelPendingVideoSeek {
@@ -704,11 +785,11 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 
 - (void)displayVideoFrame:(CGImageRef)frame generation:(NSUInteger)generation {
 	if (generation != _videoPreviewSeekGeneration) return;
-	DYThumbnailVideoFrameView *view = (DYThumbnailVideoFrameView *)_videoPreviewView;
+	DYThumbnailImageView *view = (DYThumbnailImageView *)_videoPreviewView;
 	if (!view) {
 		[self refreshVideoPreviewGeometry];
 		if (generation != _videoPreviewSeekGeneration) return;
-		view = [[DYThumbnailVideoFrameView alloc] initWithFrame:[self imageRectForIndex:_videoPreviewIndex]];
+		view = [[DYThumbnailImageView alloc] initWithFrame:[self imageRectForIndex:_videoPreviewIndex]];
 		view.imageScaling = NSImageScaleProportionallyUpOrDown;
 		_videoPreviewView = view;
 		[self addSubview:view];
@@ -821,7 +902,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 - (void)resetVideoPreview {
 	if (!_videoPreviewFilename) return;
 	[self stopVideoPreview];
-	[self updateVideoPreviewAtPoint:[self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil] modifierFlags:0];
+	[self updateThumbnailPreviewAtPoint:[self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil] modifierFlags:0];
 }
 
 #pragma mark display/drag stuff
@@ -1006,6 +1087,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 
 - (BOOL)handleVideoMouseDown:(NSEvent *)event atPoint:(NSPoint)point index:(NSUInteger)index {
 	if (![self point:point isInsideThumbnailAtIndex:index] || ![self videoPathForIndex:index]) return NO;
+	[self stopGIFPreview];
 	// Use responder events so asynchronous preview frames can display during the drag.
 	_videoMouseDownEvent = event;
 	_videoMouseDownIndex = index;
@@ -1123,7 +1205,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 			case NSEventTypeLeftMouseDown: // for the first iteration only
 			case NSEventTypeLeftMouseDragged:
 				mouseLoc = [self convertPoint:mouseLoc fromView:nil];
-				[self refreshVideoPreviewGeometry];
+				[self refreshThumbnailPreviewGeometry];
 				if (doDrag && theEvent.type == NSEventTypeLeftMouseDragged) {
 					doDrag = 2;
 					keepOn = NO;
@@ -1150,7 +1232,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
     }
 	[NSEvent stopPeriodicEvents];
 	if (doDrag == 2) {
-		[self stopVideoPreview];
+		[self stopThumbnailPreviews];
 		NSMutableArray *draggingItems = [NSMutableArray arrayWithCapacity:selectedIndexes.count];
 		[selectedIndexes enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL * _Nonnull stop) {
 			NSString *path = filenames[idx];
@@ -1215,7 +1297,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 		self.frame = myFrame;
 	}
 	[self calculateCellSizes];
-	[self refreshVideoPreviewGeometry];
+	[self refreshThumbnailPreviewGeometry];
 	[self scheduleVideoGIFRefresh];
 	NSSize mySize = myFrame.size;
 	NSUInteger numRows = numCells == 0 ? 0 : (numCells-1)/numCols + 1;
@@ -1267,13 +1349,18 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 				if (newImage) {
 					images[i] = newImage;
 					img = newImage;
+					if (_gifPreviewFilename && _gifPreviewIndex == i) {
+						__weak typeof(self) weakSelf = self;
+						dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf resumeGIFPreviewAfterLoadingIndex:i]; });
+					}
 					[self scheduleVideoGIFRefresh];
 				} else {
 					[requestedFilenames addObject:filename];
 				}
 			}
 		}
-		myCell.image = img;
+		// Draw the background without the poster so transparent animation frames show through correctly.
+		myCell.image = _gifPreviewView && _gifPreviewIndex == i ? nil : img;
 		// calculate drawing area for thumb and filename area
 		if (textHeight) {
 			textCellRect.origin.x = areaRect.origin.x;
@@ -1547,8 +1634,13 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	}
 	BOOL changed = images[i] != theImage;
 	if (changed) {
+		if (_gifPreviewView && _gifPreviewIndex == i) {
+			[self stopGIFPreview];
+			_gifPreviewFilename = s;
+		}
 		images[i] = theImage;
 		if (_videoPreviewIndex == i && theImage != loadingImage) [self refreshVideoPreviewGeometry];
+		[self resumeGIFPreviewAfterLoadingIndex:i];
 	}
 	if (changed || reload) {
 		[self setNeedsDisplayInRect:[self cellnum2rect:i]];
@@ -1589,7 +1681,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 }
 
 - (void)removeAllImages {
-	[self stopVideoPreview];
+	[self stopThumbnailPreviews];
 	[self clearVideoThumbnailGIFs];
 	_videoCandidateFilename = nil;
 	_videoCandidatePath = nil;
@@ -1632,7 +1724,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	if (fromIdx == toIdx) return;
 	[images moveObjectAtIndex:fromIdx toIndex:toIdx];
 	[filenames moveObjectAtIndex:fromIdx toIndex:toIdx];
-	[self refreshVideoPreviewGeometry];
+	[self refreshThumbnailPreviewGeometry];
 	[self scheduleVideoGIFRefresh];
 	BOOL selected = [selectedIndexes containsIndex:fromIdx];
 	[selectedIndexes shiftIndexesStartingAtIndex:fromIdx+1 by:-1];
@@ -1648,7 +1740,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	} while (++fromIdx <= toIdx);
 }
 - (void)changeBase:(NSString *)basePath toPath:(NSString *)newBase {
-	[self stopVideoPreview];
+	[self stopThumbnailPreviews];
 	[self clearVideoThumbnailGIFs];
 	_videoCandidateFilename = nil;
 	_videoCandidatePath = nil;
@@ -1659,7 +1751,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 
 #pragma mark more dragging stuff
 - (NSDragOperation)draggingEntered:(id <NSDraggingInfo>)sender {
-	[self stopVideoPreview];
+	[self stopThumbnailPreviews];
     NSPasteboard *pboard;
     NSDragOperation sourceDragMask;
 	
@@ -1740,7 +1832,7 @@ static NSMenu *menuWithUnavailableSubmenu(NSMenu *menu) {
 
 - (NSMenu *)menuForEvent:(NSEvent *)event
 {
-	[self stopVideoPreview];
+	[self stopThumbnailPreviews];
     id appDelegate = NSApp.delegate;
     if (![appDelegate respondsToSelector:@selector(thumbnailContextMenu)]) return nil;
     if ([appDelegate thumbnailContextMenu] == nil) {
