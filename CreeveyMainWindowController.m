@@ -173,8 +173,10 @@ typedef struct {
 	NSMutableArray *filenames, *displayedFilenames;
 	dispatch_queue_t imageLoadQueue;
 	_Atomic NSUInteger imageLoadGeneration;
-	NSArray<NSString *> *searchTerms;
+	NSString *searchInput;
+	DYImageSearchQuery *searchQuery;
 	DYImageSearchFields searchFields;
+	BOOL invalidSearchExpression;
 	BOOL needsDirectoryListing;
 	CreeveyController * __weak appDelegate;
 	DirBrowserDelegate * __weak dirBrowserDelegate;
@@ -381,7 +383,7 @@ typedef struct {
 
 - (BOOL)currentFilesDeletable { return currentFilesDeletable; }
 - (BOOL)filenamesDone { return filenamesDone; }
-- (BOOL)searchActive { return searchTerms.count > 0; }
+- (BOOL)searchActive { return searchQuery != nil; }
 - (NSArray *)displayedFilenames { return displayedFilenames; }
 - (NSUInteger)indexOfFilename:(NSString *)s {
 	return [displayedFilenames indexOfObject:s inSortedRange:NSMakeRange(0, displayedFilenames.count) options:0 usingComparator:self.comparator];
@@ -422,9 +424,14 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 - (void)openFiles:(NSArray *)a withSlideshow:(BOOL)doSlides{
 	if (a.count == 0) return;
 	BOOL wasSearching = self.searchActive;
-	if (wasSearching) {
+	if (wasSearching || invalidSearchExpression) {
 		self.searchField.stringValue = @"";
-		searchTerms = nil;
+		searchInput = nil;
+		searchQuery = nil;
+		if (invalidSearchExpression) {
+			invalidSearchExpression = NO;
+			[self updateStatusFld];
+		}
 	}
 	BOOL isDir;
 	NSString *aPath = a[0];
@@ -654,13 +661,14 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 
 - (void)updateStatusString:(NSString *)s {
 	_statusTime = NSDate.timeIntervalSinceReferenceDate;
-	statusFld.stringValue = s;
+	statusFld.stringValue = invalidSearchExpression
+		? NSLocalizedString(@"Invalid regular expression", @"Status for invalid browser search syntax") : s;
 }
 
 - (void)updateStatusOnMainThread:(NSString * (^)(void))f {
 	NSTimeInterval timeStamp = _statusTime = NSDate.timeIntervalSinceReferenceDate;
 	dispatch_async(dispatch_get_main_queue(), ^{
-		if (_statusTime > timeStamp) return;
+		if (_statusTime > timeStamp || invalidSearchExpression) return;
 		NSString *s = f();
 		if (s) statusFld.stringValue = s;
 	});
@@ -726,7 +734,7 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 	if (enumerate) needsDirectoryListing = YES;
 	if (![_fileWatcher.path isEqualToString:directory]) [_fileWatcher watchDirectory:directory];
 	NSArray *existingPaths = needsDirectoryListing ? nil : [filenames copy];
-	NSArray<NSString *> *terms = searchTerms;
+	DYImageSearchQuery *query = searchQuery;
 	DYImageSearchFields enabledFields = searchFields;
 	BOOL recurse = self.wantsSubfolders;
 	NSComparator comparator = self.comparator;
@@ -736,7 +744,7 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 	filenamesDone = NO;
 	currentFilesDeletable = NO;
 	slidesBtn.enabled = NO;
-	if (terms.count) [self updateStatusString:NSLocalizedString(@"Searching…", @"Browser search in progress")];
+	if (query) [self updateStatusString:NSLocalizedString(@"Searching…", @"Browser search in progress")];
 	else if (!existingPaths) [self updateStatusString:NSLocalizedString(@"Getting filenames...", @"")];
 
 	dispatch_async(imageLoadQueue, ^{
@@ -760,8 +768,8 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 			for (NSString *path in paths) if ([category containsObject:path]) [members addObject:path];
 			candidates = members;
 		}
-		NSArray<NSString *> *matches = terms.count && !enabledFields ? @[] : candidates;
-		if (terms.count && matches.count) {
+		NSArray<NSString *> *matches = query && !enabledFields ? @[] : candidates;
+		if (query && matches.count) {
 			NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *catalogues = nil;
 			if (enabledFields & DYImageSearchFieldReddit)
 				catalogues = DYRedditCatalogueFieldSearchIndex(candidates, cancelled);
@@ -771,7 +779,8 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 				@autoreleasepool {
 					if (cancelled()) return;
 					NSString *resolvedPath = resolvesAliases ? ResolveAliasToPath(path) : path;
-					if (DYImageSearchMatches(terms, path, resolvedPath, recurse ? directory : nil, enabledFields, catalogues[path]))
+					if ([query matchesPath:path resolvedPath:resolvedPath rootPath:recurse ? directory : nil
+							 enabledFields:enabledFields catalogueFields:catalogues[path] cancelled:cancelled])
 						[found addObject:path];
 				}
 			}
@@ -813,12 +822,25 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 }
 
 - (IBAction)browserSearchChanged:(id)sender {
-	NSArray<NSString *> *terms = DYImageSearchTerms(self.searchField.stringValue);
-	if ([terms isEqualToArray:searchTerms]) return;
-	searchTerms = terms;
+	NSString *input = self.searchField.stringValue;
+	if ([input isEqualToString:searchInput]) return;
+	searchInput = [input copy];
+	NSError *error = nil;
+	DYImageSearchQuery *query = [[DYImageSearchQuery alloc] initWithString:input error:&error];
+	BOOL hadInvalidExpression = invalidSearchExpression;
+	invalidSearchExpression = error != nil;
+	if (invalidSearchExpression) {
+		[self updateStatusString:@""];
+		return;
+	}
+	if (!query && !searchQuery) {
+		if (hadInvalidExpression) [self updateStatusFld];
+		return;
+	}
+	searchQuery = query;
 	++imageLoadGeneration;
 	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(applyBrowserSearch) object:nil];
-	[self performSelector:@selector(applyBrowserSearch) withObject:nil afterDelay:terms.count ? 0.18 : 0];
+	[self performSelector:@selector(applyBrowserSearch) withObject:nil afterDelay:query ? 0.18 : 0];
 }
 
 - (void)applyBrowserSearch {
@@ -853,7 +875,7 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 	searchFields ^= (DYImageSearchFields)sender.tag;
 	for (NSMenuItem *item in self.searchField.searchMenuTemplate.itemArray)
 		item.state = searchFields & (DYImageSearchFields)item.tag ? NSControlStateValueOn : NSControlStateValueOff;
-	if (searchTerms.count) [self reloadImagesEnumerating:NO];
+	if (self.searchActive) [self reloadImagesEnumerating:NO];
 }
 
 - (IBAction)displayDir:(id)sender {

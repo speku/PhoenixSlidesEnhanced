@@ -16,12 +16,18 @@ typedef NS_OPTIONS(NSUInteger, DYImageSearchFields) {
 		DYImageSearchFieldImageName | DYImageSearchFieldMetadata,
 };
 
-NSArray<NSString *> *DYImageSearchTerms(NSString *query);
+@interface DYImageSearchQuery : NSObject
 
-// Match every term against names, catalogue data, or the primary image's embedded metadata.
+// An empty search returns nil without an error. Whitespace between terms matches any characters.
+- (nullable instancetype)initWithString:(NSString *)query error:(NSError * _Nullable * _Nullable)error NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+
 // Call on a worker. Pass rootPath only when including subfolders.
-BOOL DYImageSearchMatches(NSArray<NSString *> *terms, NSString *path, NSString *resolvedPath,
-						  NSString * _Nullable rootPath, DYImageSearchFields enabledFields,
-						  NSDictionary<NSString *, NSString *> * _Nullable catalogueFields);
+- (BOOL)matchesPath:(NSString *)path resolvedPath:(NSString *)resolvedPath
+		   rootPath:(NSString * _Nullable)rootPath enabledFields:(DYImageSearchFields)enabledFields
+	   catalogueFields:(NSDictionary<NSString *, NSString *> * _Nullable)catalogueFields
+		  cancelled:(BOOL (^ _Nullable)(void))cancelled;
+
+@end
 
 NS_ASSUME_NONNULL_END

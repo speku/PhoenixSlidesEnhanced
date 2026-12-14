@@ -7,20 +7,62 @@ static NSString *FoldSearchText(NSString *text) {
 	return [text stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch | NSWidthInsensitiveSearch locale:nil];
 }
 
-NSArray<NSString *> *DYImageSearchTerms(NSString *query) {
-	NSMutableOrderedSet<NSString *> *terms = [NSMutableOrderedSet orderedSet];
+static NSArray<NSString *> *LiteralSearchTerms(NSString *query) {
+	NSMutableArray<NSString *> *terms = [NSMutableArray array];
 	for (NSString *term in [query componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]) {
 		NSString *folded = FoldSearchText(term);
 		if (folded.length) [terms addObject:folded];
 	}
-	return terms.array;
+	return [terms copy];
+}
+
+static NSString *RegexSearchPattern(NSString *query) {
+	NSCharacterSet *whitespace = NSCharacterSet.whitespaceAndNewlineCharacterSet;
+	NSUInteger length = query.length;
+	NSUInteger segmentStart = 0;
+	while (segmentStart < length && [whitespace characterIsMember:[query characterAtIndex:segmentStart]]) ++segmentStart;
+
+	NSMutableString *pattern = [NSMutableString string];
+	NSUInteger classDepth = 0;
+	BOOL quoted = NO, inBraces = NO;
+	for (NSUInteger i = segmentStart; i < length; ++i) {
+		unichar character = [query characterAtIndex:i];
+		if (character == '\\' && i + 1 < length) {
+			unichar escaped = [query characterAtIndex:i + 1];
+			if (quoted && escaped == 'E') {
+				quoted = NO;
+				++i;
+			} else if (!quoted) {
+				quoted = escaped == 'Q';
+				++i;
+			}
+			continue;
+		}
+		if (quoted) continue;
+		if (character == '[' && !inBraces) ++classDepth;
+		if (character == ']' && classDepth) --classDepth;
+		if (classDepth) continue;
+		if (character == '{') inBraces = YES;
+		if (character == '}') inBraces = NO;
+		if (inBraces || ![whitespace characterIsMember:character]) continue;
+
+		[pattern appendString:[query substringWithRange:NSMakeRange(segmentStart, i - segmentStart)]];
+		do { ++i; } while (i < length && [whitespace characterIsMember:[query characterAtIndex:i]]);
+		if (i < length) [pattern appendString:@".*?"];
+		segmentStart = i--;
+	}
+	[pattern appendString:[query substringFromIndex:segmentStart]];
+	return pattern;
 }
 
 static void AppendMetadataValues(id value, NSMutableString *text) {
 	if ([value isKindOfClass:NSString.class] || [value isKindOfClass:NSNumber.class] || [value isKindOfClass:NSDate.class]) {
 		[text appendFormat:@"%@\n", value];
 	} else if ([value isKindOfClass:NSDictionary.class]) {
-		for (id member in [value objectEnumerator]) AppendMetadataValues(member, text);
+		NSArray *keys = [[value allKeys] sortedArrayUsingComparator:^NSComparisonResult(id a, id b) {
+			return [[a description] compare:[b description]];
+		}];
+		for (id key in keys) AppendMetadataValues(value[key], text);
 	} else if ([value isKindOfClass:NSArray.class]) {
 		for (id member in value) AppendMetadataValues(member, text);
 	}
@@ -60,15 +102,58 @@ static NSString *MetadataSearchText(NSString *path) {
 		}
 		CFRelease(source);
 	}
-	NSString *result = FoldSearchText(text);
+	if (text.length) [text deleteCharactersInRange:NSMakeRange(text.length - 1, 1)];
+	NSString *result = [text copy];
 	[cache setObject:result forKey:key cost:result.length * sizeof(unichar)];
 	return result;
 }
 
-BOOL DYImageSearchMatches(NSArray<NSString *> *terms, NSString *path, NSString *resolvedPath,
-						  NSString *rootPath, DYImageSearchFields enabledFields,
-						  NSDictionary<NSString *, NSString *> *catalogueFields) {
-	if (terms.count == 0) return YES;
+@implementation DYImageSearchQuery {
+	NSRegularExpression *_expression;
+	NSArray<NSString *> *_literalTerms;
+}
+
+- (instancetype)initWithString:(NSString *)query error:(NSError **)error {
+	if (!(self = [super init])) return nil;
+	if (error) *error = nil;
+	NSCharacterSet *metacharacters = [NSCharacterSet characterSetWithCharactersInString:@"\\.^$|?*+()[]{}"];
+	if ([query rangeOfCharacterFromSet:metacharacters].location == NSNotFound) {
+		_literalTerms = LiteralSearchTerms(query);
+		return _literalTerms.count ? self : nil;
+	}
+	NSRegularExpressionOptions options = NSRegularExpressionCaseInsensitive | NSRegularExpressionDotMatchesLineSeparators |
+		NSRegularExpressionAnchorsMatchLines;
+	_expression = [[NSRegularExpression alloc] initWithPattern:RegexSearchPattern(query) options:options error:error];
+	return _expression ? self : nil;
+}
+
+- (BOOL)matchesText:(NSString *)text cancelled:(BOOL (^)(void))cancelled {
+	if (!text.length || (cancelled && cancelled())) return NO;
+	if (_literalTerms) {
+		// The earliest match leaves the most text for the remaining terms, avoiding wildcard backtracking.
+		NSUInteger start = 0;
+		for (NSString *term in _literalTerms) {
+			NSRange match = [text rangeOfString:term options:0 range:NSMakeRange(start, text.length - start)];
+			if (match.location == NSNotFound) return NO;
+			start = NSMaxRange(match);
+		}
+		return YES;
+	}
+	NSRange range = NSMakeRange(0, text.length);
+	if (!cancelled) return [_expression firstMatchInString:text options:0 range:range] != nil;
+
+	__block BOOL matched = NO;
+	[_expression enumerateMatchesInString:text options:NSMatchingReportProgress range:range
+								 usingBlock:^(NSTextCheckingResult *result, __unused NSMatchingFlags flags, BOOL *stop) {
+		if (cancelled()) *stop = YES;
+		else if (result) matched = *stop = YES;
+	}];
+	return matched;
+}
+
+- (BOOL)matchesPath:(NSString *)path resolvedPath:(NSString *)resolvedPath
+		   rootPath:(NSString *)rootPath enabledFields:(DYImageSearchFields)enabledFields
+	   catalogueFields:(NSDictionary<NSString *, NSString *> *)catalogueFields cancelled:(BOOL (^)(void))cancelled {
 	NSMutableArray<NSString *> *fields = [NSMutableArray array];
 	if (enabledFields & DYImageSearchFieldImageName) {
 		[fields addObject:path.lastPathComponent];
@@ -91,13 +176,20 @@ BOOL DYImageSearchMatches(NSArray<NSString *> *terms, NSString *path, NSString *
 			if (text.length) [fields addObject:text];
 		}
 	}
-	NSString *namesAndCatalogue = FoldSearchText([fields componentsJoinedByString:@"\n"]);
-	NSString *metadata = nil;
-	for (NSString *term in terms) {
-		if ([namesAndCatalogue containsString:term]) continue;
-		if (!(enabledFields & DYImageSearchFieldMetadata)) return NO;
-		if (!metadata) metadata = MetadataSearchText(resolvedPath);
-		if (![metadata containsString:term]) return NO;
+	NSString *text = [fields componentsJoinedByString:@"\n"];
+	if (_literalTerms) {
+		text = FoldSearchText(text);
+		if ([self matchesText:text cancelled:cancelled]) return YES;
 	}
-	return YES;
+	if ((enabledFields & DYImageSearchFieldMetadata) && (!cancelled || !cancelled())) {
+		NSString *metadata = MetadataSearchText(resolvedPath);
+		if (metadata.length) {
+			if (_literalTerms) metadata = FoldSearchText(metadata);
+			text = text.length ? [NSString stringWithFormat:@"%@\n%@", text, metadata] : metadata;
+			return [self matchesText:text cancelled:cancelled];
+		}
+	}
+	return !_literalTerms && [self matchesText:text cancelled:cancelled];
 }
+
+@end
