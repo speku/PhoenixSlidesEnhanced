@@ -15,6 +15,7 @@
 #import "DYCreeveyBrowser.h"
 #import "DYImageCache.h"
 #import "DYImageSearch.h"
+#import "DYMagpieLinks.h"
 #import "DYRedditCatalogue.h"
 #import "DYWrappingMatrix.h"
 #import <sys/stat.h>
@@ -1141,6 +1142,10 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 
 - (NSDictionary<NSString *, NSURL *> *)wrappingMatrixRedditLinksForFile:(NSString *)filename {
 	return DYRedditCatalogueLinksForFile(filename);
+}
+
+- (NSDictionary<NSString *, NSURL *> *)wrappingMatrixMagpieLinksForFile:(NSString *)filename {
+	return DYMagpieLinksForFile(filename);
 }
 
 // this thread runs forever, waiting for objects to be added to its queue

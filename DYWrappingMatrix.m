@@ -1820,13 +1820,13 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	self.openWithAppURLs = nil;
 }
 
-- (void)openRedditLink:(NSMenuItem *)sender {
+- (void)openDownloadSourceLink:(NSMenuItem *)sender {
 	[NSWorkspace.sharedWorkspace openURL:sender.representedObject];
 }
 
-- (void)addRedditLink:(NSURL *)url title:(NSString *)title toMenu:(NSMenu *)menu {
+- (void)addDownloadSourceLink:(NSURL *)url title:(NSString *)title toMenu:(NSMenu *)menu {
 	if (!url) return;
-	NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:@selector(openRedditLink:) keyEquivalent:@""];
+	NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:@selector(openDownloadSourceLink:) keyEquivalent:@""];
 	item.target = self;
 	item.representedObject = url;
 	[menu addItem:item];
@@ -1865,13 +1865,18 @@ static NSMenu *menuWithUnavailableSubmenu(NSMenu *menu) {
 	}
 
 	NSMenu *menu = [[appDelegate thumbnailContextMenu] copy];
-	if (cellNum < numCells && NSPointInRect(mouseLoc, self.bounds) &&
-		[delegate respondsToSelector:@selector(wrappingMatrixRedditLinksForFile:)]) {
-		NSDictionary<NSString *, NSURL *> *links = [delegate wrappingMatrixRedditLinksForFile:filenames[cellNum]];
-		if (links.count) {
+	if (cellNum < numCells && NSPointInRect(mouseLoc, self.bounds)) {
+		NSString *filename = filenames[cellNum];
+		NSDictionary<NSString *, NSURL *> *redditLinks = [delegate respondsToSelector:@selector(wrappingMatrixRedditLinksForFile:)]
+			? [delegate wrappingMatrixRedditLinksForFile:filename] : nil;
+		NSDictionary<NSString *, NSURL *> *magpieLinks = [delegate respondsToSelector:@selector(wrappingMatrixMagpieLinksForFile:)]
+			? [delegate wrappingMatrixMagpieLinksForFile:filename] : nil;
+		if (redditLinks.count || magpieLinks.count) {
 			if (!menu.itemArray.lastObject.separatorItem) [menu addItem:[NSMenuItem separatorItem]];
-			[self addRedditLink:links[@"post"] title:NSLocalizedString(@"Open Reddit Post", @"Thumbnail context menu") toMenu:menu];
-			[self addRedditLink:links[@"subreddit"] title:NSLocalizedString(@"Open Subreddit", @"Thumbnail context menu") toMenu:menu];
+			[self addDownloadSourceLink:redditLinks[@"post"] title:NSLocalizedString(@"Open Reddit Post", @"Thumbnail context menu") toMenu:menu];
+			[self addDownloadSourceLink:redditLinks[@"subreddit"] title:NSLocalizedString(@"Open Subreddit", @"Thumbnail context menu") toMenu:menu];
+			[self addDownloadSourceLink:magpieLinks[@"page"] title:NSLocalizedString(@"Open Magpie Source Page", @"Thumbnail context menu") toMenu:menu];
+			[self addDownloadSourceLink:magpieLinks[@"website"] title:NSLocalizedString(@"Open Magpie Source Website", @"Thumbnail context menu") toMenu:menu];
 		}
 	}
 

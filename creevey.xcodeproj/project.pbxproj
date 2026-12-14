@@ -32,6 +32,8 @@
 		D2BD41000000000000000007 /* DYRedditCatalogue.m in Sources */ = {isa = PBXBuildFile; fileRef = D2BD41000000000000000002 /* DYRedditCatalogue.m */; };
 		D2BD41000000000000000008 /* reddit-catalogue.js in Resources */ = {isa = PBXBuildFile; fileRef = D2BD41000000000000000003 /* reddit-catalogue.js */; };
 		D2BD4100000000000000000A /* JavaScriptCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D2BD41000000000000000009 /* JavaScriptCore.framework */; };
+		D2BD42000000000000000004 /* DYMagpieLinks.m in Sources */ = {isa = PBXBuildFile; fileRef = D2BD42000000000000000002 /* DYMagpieLinks.m */; };
+		D2BD42000000000000000005 /* libz.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = D2BD42000000000000000003 /* libz.tbd */; };
 		F23DC5130A86CEF7005E49FD /* slideshow.tif in Resources */ = {isa = PBXBuildFile; fileRef = F23DC5120A86CEF7005E49FD /* slideshow.tif */; };
 		F23F405A2B81979E0048E5A4 /* NSColor+TextColor.h in Headers */ = {isa = PBXBuildFile; fileRef = F23F40582B81979E0048E5A4 /* NSColor+TextColor.h */; };
 		F23F405B2B81979E0048E5A4 /* NSColor+TextColor.m in Sources */ = {isa = PBXBuildFile; fileRef = F23F40592B81979E0048E5A4 /* NSColor+TextColor.m */; };
@@ -162,6 +164,9 @@
 		D2BD41000000000000000004 /* DYImageSearch.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DYImageSearch.h; sourceTree = "<group>"; };
 		D2BD41000000000000000005 /* DYRedditCatalogue.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DYRedditCatalogue.h; sourceTree = "<group>"; };
 		D2BD41000000000000000009 /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
+		D2BD42000000000000000001 /* DYMagpieLinks.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DYMagpieLinks.h; sourceTree = "<group>"; };
+		D2BD42000000000000000002 /* DYMagpieLinks.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = DYMagpieLinks.m; sourceTree = "<group>"; };
+		D2BD42000000000000000003 /* libz.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libz.tbd; path = usr/lib/libz.tbd; sourceTree = SDKROOT; };
 		F23DC5120A86CEF7005E49FD /* slideshow.tif */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = slideshow.tif; sourceTree = "<group>"; };
 		F23F40582B81979E0048E5A4 /* NSColor+TextColor.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = "NSColor+TextColor.h"; sourceTree = "<group>"; };
 		F23F40592B81979E0048E5A4 /* NSColor+TextColor.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = "NSColor+TextColor.m"; sourceTree = "<group>"; };
@@ -267,6 +272,7 @@
 				8E2CD08A2EF0DE03004D5C2D /* AVFoundation.framework in Frameworks */,
 				F2391DE62AE908750093D339 /* VideoToolbox.framework in Frameworks */,
 				D2BD4100000000000000000A /* JavaScriptCore.framework in Frameworks */,
+				D2BD42000000000000000005 /* libz.tbd in Frameworks */,
 				F2EFCFC20963D99F0033F328 /* libjpeg.a in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -288,6 +294,8 @@
 				D2BD41000000000000000003 /* reddit-catalogue.js */,
 				D2BD41000000000000000004 /* DYImageSearch.h */,
 				D2BD41000000000000000005 /* DYRedditCatalogue.h */,
+				D2BD42000000000000000001 /* DYMagpieLinks.h */,
+				D2BD42000000000000000002 /* DYMagpieLinks.m */,
 				F2AE88E707EB877D008F2193 /* DirBrowserDelegate.h */,
 				F2AE88E807EB877D008F2193 /* DirBrowserDelegate.m */,
 				F2AE890C07EB9BB7008F2193 /* CreeveyController.h */,
@@ -311,6 +319,7 @@
 				8E2CD08B2EF0DE03004D5C2D /* AVFoundation.framework */,
 				F2391DE52AE908750093D339 /* VideoToolbox.framework */,
 				D2BD41000000000000000009 /* JavaScriptCore.framework */,
+				D2BD42000000000000000003 /* libz.tbd */,
 			);
 			name = "Linked Frameworks";
 			sourceTree = "<group>";
@@ -633,6 +642,7 @@
 				F2391DE42AE908750093D339 /* DYVideoPreview.m in Sources */,
 				D2BD41000000000000000006 /* DYImageSearch.m in Sources */,
 				D2BD41000000000000000007 /* DYRedditCatalogue.m in Sources */,
+				D2BD42000000000000000004 /* DYMagpieLinks.m in Sources */,
 				F28CA6B2085DF4590045386B /* NSIndexSetSymDiffExtension.m in Sources */,
 				F2FE4FCA08842F5500550533 /* DYJpegtran.m in Sources */,
 				F23F405B2B81979E0048E5A4 /* NSColor+TextColor.m in Sources */,
@@ -785,12 +795,12 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "Phoenix Slides.entitlements";
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 54;
+				CURRENT_PROJECT_VERSION = 55;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/libjpeg";
-				MARKETING_VERSION = 1.21.1;
+				MARKETING_VERSION = 1.22.0;
 				PRODUCT_BUNDLE_IDENTIFIER = net.blyt.phoenixslides;
 				PRODUCT_NAME = "Phoenix Slides";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -809,13 +819,13 @@
 				CLANG_ENABLE_OBJC_ARC = YES;
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "Phoenix Slides.entitlements";
-				CURRENT_PROJECT_VERSION = 54;
+				CURRENT_PROJECT_VERSION = 55;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/libjpeg";
-				MARKETING_VERSION = 1.21.1;
+				MARKETING_VERSION = 1.22.0;
 				PRODUCT_BUNDLE_IDENTIFIER = net.blyt.phoenixslides;
 				PRODUCT_NAME = "Phoenix Slides";
 				SWIFT_EMIT_LOC_STRINGS = YES;
