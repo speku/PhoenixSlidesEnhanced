@@ -9,7 +9,7 @@ extern NSString * const DYRedditCatalogueFilename;
 NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *DYRedditCatalogueFieldSearchIndex(NSArray<NSString *> *paths,
 	BOOL (^ _Nullable shouldCancel)(void));
 
-// Looks up the saved basename in the catalogue beside path. Links use fixed Reddit HTTPS URLs.
+// Looks up the saved basename and Raccoon filename metadata. Links use fixed Reddit HTTPS URLs.
 NSDictionary<NSString *, NSURL *> * _Nullable DYRedditCatalogueLinksForFile(NSString *path);
 
 NS_ASSUME_NONNULL_END

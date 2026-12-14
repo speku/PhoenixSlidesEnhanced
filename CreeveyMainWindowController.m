@@ -229,6 +229,9 @@ typedef struct {
 }
 
 - (void)windowDidLoad {
+	// The native bezel reserves space for the search menu and cancel buttons while editing.
+	self.searchField.bezeled = YES;
+	self.searchField.bezelStyle = NSTextFieldRoundedBezel;
 	[self.window setFrameUsingName:@"MainWindowLoc"];
 	self.searchField.sendsSearchStringImmediately = YES;
 	[self configureBrowserSearchMenu];
