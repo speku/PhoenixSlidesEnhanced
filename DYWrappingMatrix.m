@@ -15,6 +15,7 @@
 #import "NSColor+TextColor.h"
 
 @import AVFoundation;
+@import ImageIO;
 
 #define MAX_EXIF_WIDTH  160
 #define MIN_CELL_WIDTH  40
@@ -453,33 +454,42 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 		_gifPreviewFilename = filename;
 		return;
 	}
-	NSImageRep *rep = thumbnail.representations.firstObject;
-	if (![rep isKindOfClass:NSBitmapImageRep.class] ||
-		[[(NSBitmapImageRep *)rep valueForProperty:NSImageFrameCount] integerValue] <= 1) {
+	if (![thumbnail isKindOfClass:DYAnimatedGIFThumbnail.class]) {
 		[self stopGIFPreview];
 		return;
 	}
 
-	// Give playback its own representation so changing frames cannot affect the shared thumbnail.
-	NSBitmapImageRep *animation = [rep copy];
-	[animation setProperty:NSImageCurrentFrame withValue:@0];
-	NSImage *image = [[NSImage alloc] initWithSize:thumbnail.size];
-	[image addRepresentation:animation];
+	NSString *path = ResolveAliasToPath(filename);
+	if (!path) {
+		[self stopGIFPreview];
+		return;
+	}
 	_gifPreviewIndex = index;
 	_gifPreviewFilename = filename;
 	_gifPreviewView = [[DYThumbnailImageView alloc] initWithFrame:[self imageRectForIndex:index]];
-	_gifPreviewView.image = image;
 	_gifPreviewView.imageScaling = NSImageScaleProportionallyDown;
 	[self addSubview:_gifPreviewView];
-	_gifPreviewView.animates = YES;
-	[self setNeedsDisplayInRect:_gifPreviewView.frame];
+
+	// Render ImageIO frames individually so playback cannot change the cached thumbnail's frame.
+	__weak DYThumbnailImageView *weakPreview = _gifPreviewView;
+	NSURL *url = [NSURL fileURLWithPath:path isDirectory:NO];
+	OSStatus status = CGAnimateImageAtURLWithBlock((__bridge CFURLRef)url, NULL, ^(size_t frameIndex, CGImageRef frame, bool *stop) {
+		DYThumbnailImageView *preview = weakPreview;
+		NSView *matrix = preview.superview;
+		if (!matrix) {
+			*stop = true;
+			return;
+		}
+		if (!preview.image) [matrix setNeedsDisplayInRect:preview.frame];
+		preview.image = [[NSImage alloc] initWithCGImage:frame size:NSZeroSize];
+	});
+	if (status != noErr) [self stopGIFPreview];
 }
 
 - (void)stopGIFPreview {
 	_gifPreviewFilename = nil;
 	if (!_gifPreviewView) return;
 	NSRect rect = _gifPreviewView.frame;
-	_gifPreviewView.animates = NO;
 	[_gifPreviewView removeFromSuperview];
 	_gifPreviewView = nil;
 	[self setNeedsDisplayInRect:rect];
@@ -1360,7 +1370,7 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 			}
 		}
 		// Draw the background without the poster so transparent animation frames show through correctly.
-		myCell.image = _gifPreviewView && _gifPreviewIndex == i ? nil : img;
+		myCell.image = _gifPreviewIndex == i && _gifPreviewView.image ? nil : img;
 		// calculate drawing area for thumb and filename area
 		if (textHeight) {
 			textCellRect.origin.x = areaRect.origin.x;

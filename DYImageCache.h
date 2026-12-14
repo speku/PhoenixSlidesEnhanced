@@ -25,6 +25,10 @@ typedef NS_ENUM(unsigned char, DYImageQuality) {
 	DYImageQualityFull, // the full size image
 };
 
+// A still poster for an animated GIF. The browser decodes its playback frames separately.
+@interface DYAnimatedGIFThumbnail : NSImage
+@end
+
 @interface DYImageInfo : NSObject {
 	@public // access these instance variables like a struct
 	time_t modTime;

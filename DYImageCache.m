@@ -80,6 +80,8 @@ static CGImageSourceRef CGImageSourceCreateFromPath(NSString *path) {
 	return NULL;
 }
 
+@implementation DYAnimatedGIFThumbnail
+@end
 
 @interface DYImageInfo () <NSDiscardableContent>
 @property unsigned int counter;
@@ -349,9 +351,16 @@ static void ScaleCGImage(CGImageSourceRef orig, CGSize boundingSize, DYImageInfo
 		imgInfo->pixelSize = NSMakeSize(fwidth, fheight);
 
 		if (([type isEqualToString:@"com.compuserve.gif"]) && CGImageSourceGetCount(orig) > 1) {
-			// special case for animated gifs
-			imgInfo.image = [[NSImage alloc] initWithContentsOfFile:imgInfo.path];
-			imgInfo->quality = DYImageQualityFull;
+			if (fastThumbnails) {
+				CGImageRef scaled = (fwidth > boundingSize.width || fheight > boundingSize.height)
+					? CreateScaledFaster(orig, idx, boundingSize) : NULL;
+				imgInfo.image = [[DYAnimatedGIFThumbnail alloc] initWithCGImage:scaled ?: full size:NSZeroSize];
+				imgInfo->quality = scaled ? DYImageQualityLow : DYImageQualityFull;
+				if (scaled) CFRelease(scaled);
+			} else {
+				imgInfo.image = [[NSImage alloc] initWithContentsOfFile:imgInfo.path];
+				imgInfo->quality = DYImageQualityFull;
+			}
 		} else if (!fastThumbnails && !UnexpectedSize(type, imgInfo.path, fwidth)) {
 			CGFloat maxLen = 1.5*boundingSize.width;
 			if (fwidth < maxLen && fheight < maxLen) {
