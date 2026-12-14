@@ -8,6 +8,7 @@
 #import "DYFileWatcher.h"
 #import "DYCarbonGoodies.h"
 #import "CreeveyController.h"
+#import "DYRedditCatalogue.h"
 
 @interface DYFileWatcher ()
 @property (nonatomic, copy) NSString *path;
@@ -65,13 +66,18 @@ static void fseventCallback(ConstFSEventStreamRef streamRef, void *info, size_t 
 - (void)gotEventPaths:(NSArray *)eventPaths flags:(const FSEventStreamEventFlags *)eventFlags count:(size_t)n	 {
 	NSMutableSet *files = [[NSMutableSet alloc] init];
 	NSMutableSet *deleted = [[NSMutableSet alloc] init];
-	BOOL rootChanged = NO;
+	BOOL rootChanged = NO, cataloguesChanged = NO;
+	NSString *descendantPrefix = [_path hasSuffix:@"/"] ? _path : [_path stringByAppendingString:@"/"];
 	for (size_t i=0; i<n; ++i) {
 		NSString *s = eventPaths[i];
 		FSEventStreamEventFlags f = eventFlags[i];
 		if (f & (kFSEventStreamEventFlagItemCreated|kFSEventStreamEventFlagItemModified|kFSEventStreamEventFlagItemRemoved|kFSEventStreamEventFlagItemRenamed|kFSEventStreamEventFlagItemInodeMetaMod)) {
 			if (f & kFSEventStreamEventFlagItemIsDir) continue;
-			if (_wantsSubfolders ? [s hasPrefix:_path] : [s.stringByDeletingLastPathComponent isEqualToString:_path]) {
+			if (_wantsSubfolders ? [s hasPrefix:descendantPrefix] : [s.stringByDeletingLastPathComponent isEqualToString:_path]) {
+				if ([s.lastPathComponent isEqualToString:DYRedditCatalogueFilename]) {
+					cataloguesChanged = YES;
+					continue;
+				}
 				NSURL *url = [NSURL fileURLWithPath:s isDirectory:NO];
 				if (![appDelegate shouldShowFile:url]) continue;
 				if (0 == access(s.fileSystemRepresentation, R_OK))
@@ -85,6 +91,8 @@ static void fseventCallback(ConstFSEventStreamRef streamRef, void *info, size_t 
 	}
 	if (files.count || deleted.count)
 		[_delegate watcherFiles:files.allObjects deleted:deleted.allObjects];
+	else if (cataloguesChanged && [_delegate respondsToSelector:@selector(watcherCataloguesChanged)])
+		[_delegate watcherCataloguesChanged];
 	if (rootChanged) {
 		[_delegate watcherRootChanged:_fileRef];
 		if (_fileRef.path != nil) {

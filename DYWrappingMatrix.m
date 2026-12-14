@@ -1604,6 +1604,15 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	[self.enclosingScrollView.contentView scrollToPoint:NSZeroPoint];
 	self.enclosingScrollView.verticalScroller.doubleValue = 0;
 }
+- (void)replaceFilenames:(NSArray<NSString *> *)paths {
+	[self removeAllImages];
+	[filenames addObjectsFromArray:paths];
+	for (NSUInteger i = 0; i < paths.count; i++) [images addObject:loadingImage];
+	numCells = paths.count;
+	[self resize:nil];
+	[self setNeedsDisplay:YES];
+	[self notifySelectionDidChange];
+}
 - (void)removeImageAtIndex:(NSUInteger)i {
 	// check if i is in range
 	if (i >= images.count) return;

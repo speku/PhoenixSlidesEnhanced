@@ -50,6 +50,7 @@
 - (BOOL)setImage:(NSImage *)theImage atIndex:(NSUInteger)i forFilename:(NSString *)s; // to be called on main thread from other thread
 - (void)loadCurrentState:(DYMatrixState *)o;
 - (void)removeAllImages;
+- (void)replaceFilenames:(NSArray<NSString *> *)paths;
 - (void)removeImageAtIndex:(NSUInteger)i;
 - (void)moveImageAtIndex:(NSUInteger)fromIdx toIndex:(NSUInteger)toIdx;
 - (void)changeBase:(NSString *)basePath toPath:(NSString *)newBase;

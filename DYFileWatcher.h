@@ -12,6 +12,8 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol DYFileWatcherDelegate <NSObject>
 - (void)watcherFiles:(NSArray *)files deleted:(NSArray *)deleted;
 - (void)watcherRootChanged:(NSURL *)fileRef;
+@optional
+- (void)watcherCataloguesChanged;
 @end
 
 @interface DYFileWatcher : NSObject

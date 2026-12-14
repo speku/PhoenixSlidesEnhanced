@@ -311,7 +311,7 @@ NSMutableAttributedString* Fileinfo2EXIFString(NSString *origPath, DYImageCache 
 	}
 	NSUInteger startIdx = startFile ? [files indexOfObject:startFile] : NSNotFound;
 	slidesWindow.fullscreenMode = flag;
-	if (wantsUpdates) {
+	if (wantsUpdates && !frontWindow.searchActive) {
 		[slidesWindow setFilenames:files basePath:frontWindow.path wantsSubfolders:frontWindow.wantsSubfolders comparator:frontWindow.comparator sortOrder:frontWindow.sortOrder];
 	} else {
 		[slidesWindow setFilenames:files basePath:frontWindow.path comparator:frontWindow.comparator sortOrder:frontWindow.sortOrder];

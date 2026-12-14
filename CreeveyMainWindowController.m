@@ -14,6 +14,8 @@
 #import "CreeveyController.h"
 #import "DYCreeveyBrowser.h"
 #import "DYImageCache.h"
+#import "DYImageSearch.h"
+#import "DYRedditCatalogue.h"
 #import "DYWrappingMatrix.h"
 #import <sys/stat.h>
 #include <sys/attr.h>
@@ -169,10 +171,12 @@ typedef struct {
 @implementation CreeveyMainWindowController
 {
 	NSMutableArray *filenames, *displayedFilenames;
-	NSLock *loadImageLock; NSTimeInterval lastThreadTime;
+	dispatch_queue_t imageLoadQueue;
+	_Atomic NSUInteger imageLoadGeneration;
+	NSArray<NSString *> *searchTerms;
+	BOOL needsDirectoryListing;
 	CreeveyController * __weak appDelegate;
 	DirBrowserDelegate * __weak dirBrowserDelegate;
-	_Atomic char stopCaching;
 	
 	NSConditionLock *imageCacheQueueLock;
 	NSMutableArray<DYMatrixFileInfo *> *imageCacheQueue, *secondaryImageCacheQueue;
@@ -181,8 +185,7 @@ typedef struct {
 	BOOL exifWindowNeedsUpdate;
 	
 	BOOL currentFilesDeletable;
-	BOOL filenamesDone, loadingDone, // loadingDone only meaningful if filenamesDone is true, always check both!
-	startSlideshowWhenReady;
+	BOOL filenamesDone, startSlideshowWhenReady;
 	NSMutableSet *filesBeingOpened; // to be selected
 	short int sortOrder;
 	time_t matrixModTime;
@@ -203,7 +206,9 @@ typedef struct {
 	if (self = [super initWithWindowNibName:windowNibName]) {
 		filenames = [[NSMutableArray alloc] init];
 		displayedFilenames = [[NSMutableArray alloc] init];
-		loadImageLock = [[NSLock alloc] init];
+		imageLoadQueue = dispatch_queue_create("net.blyt.phoenixslides.browser-files",
+			dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+		needsDirectoryListing = YES;
 		filesBeingOpened = [[NSMutableSet alloc] init];
 		sortOrder = 1; // by name
 		imageCacheQueueLock = [[NSConditionLock alloc] initWithCondition:0];
@@ -221,6 +226,7 @@ typedef struct {
 
 - (void)windowDidLoad {
 	[self.window setFrameUsingName:@"MainWindowLoc"];
+	self.searchField.sendsSearchStringImmediately = YES;
 	// otherwise it uses the frame in the nib
 	
 	NSUserDefaults *u = NSUserDefaults.standardUserDefaults;
@@ -296,6 +302,9 @@ typedef struct {
 }
 
 - (void)windowWillClose:(NSNotification *)notification {
+	++imageLoadGeneration;
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(applyBrowserSearch) object:nil];
+	[_fileWatcher stop];
 	[self removeAllPathsFromAccessedFilesArray];
 	imageCacheQueueRunning = NO;
 	[imageCacheQueueLock lock];
@@ -311,9 +320,7 @@ typedef struct {
 }
 - (void)changeSortOrder:(short int)n {
 	sortOrder = n;
-	[NSThread detachNewThreadSelector:@selector(loadImages:)
-							 toTarget:self
-						   withObject:nil];
+	[self reloadImagesEnumerating:NO];
 }
 
 - (NSString *)path { return [dirBrowserDelegate path]; }
@@ -371,6 +378,7 @@ typedef struct {
 
 - (BOOL)currentFilesDeletable { return currentFilesDeletable; }
 - (BOOL)filenamesDone { return filenamesDone; }
+- (BOOL)searchActive { return searchTerms.count > 0; }
 - (NSArray *)displayedFilenames { return displayedFilenames; }
 - (NSUInteger)indexOfFilename:(NSString *)s {
 	return [displayedFilenames indexOfObject:s inSortedRange:NSMakeRange(0, displayedFilenames.count) options:0 usingComparator:self.comparator];
@@ -409,22 +417,34 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 }
 
 - (void)openFiles:(NSArray *)a withSlideshow:(BOOL)doSlides{
-	startSlideshowWhenReady = doSlides;
-	[filesBeingOpened addObjectsFromArray:a];
+	if (a.count == 0) return;
+	BOOL wasSearching = self.searchActive;
+	if (wasSearching) {
+		self.searchField.stringValue = @"";
+		searchTerms = nil;
+	}
 	BOOL isDir;
 	NSString *aPath = a[0];
 	if ([NSFileManager.defaultManager fileExistsAtPath:aPath isDirectory:&isDir] && !isDir)
 		aPath = aPath.stringByDeletingLastPathComponent;
-	if ([aPath isEqualToString:self.path]) {
+	BOOL sameDirectory = [aPath isEqualToString:self.path];
+	if (sameDirectory && filenamesDone && !wasSearching) {
 		// special case where the path is the same. Don't reload, just change the selection
 		[imgMatrix selectFilenames:a comparator:self.comparator];
-		if (doSlides)
+		if (doSlides && imgMatrix.selectedFilenames.count)
 			dispatch_async(dispatch_get_main_queue(), ^{
 				// need to dispatch this otherwise the slideshow comes up behind this window
 				[appDelegate slideshowFromAppOpen:imgMatrix.selectedFilenames];
 			});
-	} else {
-		[self setPath:aPath];
+		return;
+	}
+	startSlideshowWhenReady = doSlides;
+	[filesBeingOpened addObjectsFromArray:a];
+	if (sameDirectory) [self reloadImagesEnumerating:NO];
+	else if (![self setPath:aPath]) {
+		startSlideshowWhenReady = NO;
+		[filesBeingOpened removeAllObjects];
+		if (wasSearching) [self reloadImagesEnumerating:NO];
 	}
 }
 
@@ -450,7 +470,10 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 // or where "date added" changes without the user actually moving the file away and back into the folder,
 // nor do we handle the user changing a file modification date to *before* the previous value
 - (void)watcherFiles:(NSArray *)files deleted:(NSArray *)deleted {
-	if (!filenamesDone) return;
+	if (self.searchActive || !filenamesDone) {
+		[self reloadImagesEnumerating:YES];
+		return;
+	}
 	short int sortType = abs(self.sortOrder);
 	BOOL sortByModTime = sortType == 2, sortBySize = sortType == 6;
 	for (NSString *s in files) {
@@ -486,7 +509,10 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 }
 
 - (void)watcherRootChanged:(NSURL *)fileRef {
-	if (!filenamesDone) return;
+	if (self.searchActive || !filenamesDone) {
+		if (fileRef.path) [self setPath:fileRef.path];
+		return;
+	}
 	[self removeAllPathsFromAccessedFilesArray];
 	[self clearImageCacheQueue];
 	NSString *s = _fileWatcher.path, *newPath = fileRef.path;
@@ -495,6 +521,10 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 	[filenames changeBase:s toPath:newPath];
 	[displayedFilenames changeBase:s toPath:newPath];
 	[imgMatrix changeBase:s toPath:newPath];
+}
+
+- (void)watcherCataloguesChanged {
+	if (self.searchActive) [self reloadImagesEnumerating:NO];
 }
 
 - (void)addFile:(NSString *)s atIndex:(NSUInteger)idx {
@@ -508,6 +538,10 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 
 - (void)fileWasChanged:(NSString *)s {
 	if (![self pathIsCurrentDirectory:s]) return;
+	if (self.searchActive || !filenamesDone) {
+		[self reloadImagesEnumerating:YES];
+		return;
+	}
 	// update thumb
 	DYImageCache *thumbsCache = appDelegate.thumbsCache;
 	NSString *theFile = ResolveAliasToPath(s);
@@ -558,20 +592,21 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 }
 - (void)fileWasDeleted:(NSString *)s atIndex:(NSUInteger)i {
 	if (![self pathIsCurrentDirectory:s]) return;
+	if (self.searchActive || !filenamesDone) {
+		[self reloadImagesEnumerating:YES];
+		return;
+	}
 	BOOL linearSearch = abs(self.sortOrder) != 1;
 	NSUInteger mtrxIdx;
 	if (i == NSNotFound) {
 		i = linearSearch ? [filenames indexOfObject:s] : [filenames indexOfObject:s inSortedRange:NSMakeRange(0, filenames.count) options:0 usingComparator:self.comparator];
 	}
 	if (i != NSNotFound) {
-		stopCaching = 1;
-		[loadImageLock lock];
 		if ((mtrxIdx = linearSearch ? [imgMatrix.filenames indexOfObject:s] : [imgMatrix.filenames indexOfObject:s inSortedRange:NSMakeRange(0, imgMatrix.filenames.count) options:0 usingComparator:self.comparator]) != NSNotFound) {
 			[imgMatrix removeImageAtIndex:mtrxIdx];
 			[displayedFilenames removeObjectAtIndex:mtrxIdx];
 		}
 		[filenames removeObjectAtIndex:i];
-		[loadImageLock unlock];
 
 		[_accessedLock lock];
 		if ([_accessedFiles containsObject:s]) {
@@ -580,11 +615,6 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 		}
 		[_accessedLock unlock];
 
-		if (!filenamesDone || !loadingDone) //[imgMatrix numCells] < [filenames count])
-			[NSThread detachNewThreadSelector:@selector(loadImages:)
-									 toTarget:self
-								   withObject:filenamesDone ? [dirBrowserDelegate path] : nil];
-		// must check filenamesDone in case interrupted
 		[self updateStatusFld];
 		if (imgMatrix.numCells == 0)
 			slidesBtn.enabled = NO; // **
@@ -592,27 +622,30 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 }
 
 - (void)filesWereUndeleted:(NSArray *)a {
-	NSString *currentPath = self.path;
-	BOOL subfolders = self.wantsSubfolders;
-	for (NSString *s in a) {
-		if (subfolders ? [s hasPrefix:currentPath] : [s.stringByDeletingLastPathComponent isEqualToString:currentPath])
-			dispatch_async(dispatch_get_main_queue(), ^{
-				if (!filenamesDone) return;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		for (NSString *s in a) {
+			if ([self pathIsCurrentDirectory:s]) {
+				if (self.searchActive || !filenamesDone) {
+					[self reloadImagesEnumerating:YES];
+					return;
+				}
 				NSUInteger count = filenames.count;
 				NSUInteger idx = [filenames indexOfObject:s inSortedRange:NSMakeRange(0, count) options:NSBinarySearchingInsertionIndex usingComparator:self.comparator];
 				if (idx == count || ![filenames[idx] isEqualToString:s])
 					[self addFile:s atIndex:idx];
-			});
-	}
+			}
+		}
+	});
 }
 
 - (void)updateStatusFld {
+	if (!filenamesDone) return;
 	id s = NSLocalizedString(@"%u images", @"");
 	NSString *status = currCat
 		? [NSString stringWithFormat:@"%@: %@",
 			[NSString stringWithFormat:NSLocalizedString(@"Group %i", @""), currCat],
 			[NSString stringWithFormat:s, displayedFilenames.count]]
-		: [NSString stringWithFormat:s, filenames.count];
+		: [NSString stringWithFormat:s, displayedFilenames.count];
 	[self updateStatusString:status];
 }
 
@@ -681,197 +714,127 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 	[_accessedLock unlock];
 }
 
-#pragma mark load thread
-- (void)loadImages:(NSString *)thePath { // called in a separate thread
-										 //NSLog(@"loadImages thread started for %@", thePath);
-	// assume (incorrectly?) that threads will be executed in the order detached
-	// better to set in loadDir and pass it in?
-	NSTimeInterval myThreadTime;
-	@autoreleasepool {
-		myThreadTime = lastThreadTime = NSDate.timeIntervalSinceReferenceDate;
-		// setting stopCaching stops only one thread (see below)
-		// if there's a backlog of several threads, need to check thread time instead
-		[loadImageLock lock];
-		if (myThreadTime < lastThreadTime) {
-			//NSLog(@"stale thread aborted, %@", thePath);
-			[filesBeingOpened removeAllObjects];
-			[loadImageLock unlock];
-			return;
-		}
-		stopCaching = 0;
-		NSThread.currentThread.name = [NSString stringWithFormat:@"loadImages:%@", thePath.lastPathComponent];
+#pragma mark browser loading and search
 
-		NSUInteger i = 0;
-		NSString *loadingMsg = NSLocalizedString(@"Getting filenames...", @"");
-		//NSTimeInterval imgloadstarttime = NSDate.timeIntervalSinceReferenceDate;
-	
-		dispatch_async(dispatch_get_main_queue(), ^{
-			[imgMatrix removeAllImages];
-		});
-		NSMutableSet *filesForSlideshow = startSlideshowWhenReady ? [NSMutableSet setWithCapacity:filesBeingOpened.count] : nil;
-		if (thePath) {
-			dispatch_async(dispatch_get_main_queue(), ^{
-				[_fileWatcher stop];
-			});
-			[filenames removeAllObjects];
-			[self clearImageCacheQueue];
-			BOOL recurseSubfolders = self.wantsSubfolders;
-			NSDirectoryEnumerator *e = CreeveyEnumerator(thePath, recurseSubfolders);
-			for (NSURL *url in e) {
+- (void)reloadImagesEnumerating:(BOOL)enumerate {
+	NSString *directory = self.path;
+	if (!directory.length || !imageCacheQueueRunning) return;
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(applyBrowserSearch) object:nil];
+	if (enumerate) needsDirectoryListing = YES;
+	if (![_fileWatcher.path isEqualToString:directory]) [_fileWatcher watchDirectory:directory];
+	NSArray *existingPaths = needsDirectoryListing ? nil : [filenames copy];
+	NSArray<NSString *> *terms = searchTerms;
+	BOOL recurse = self.wantsSubfolders;
+	NSComparator comparator = self.comparator;
+	if (currCat == 1) currCat = 0;
+	NSSet *category = currCat ? [appDelegate.cats[currCat - 2] copy] : nil;
+	NSUInteger generation = ++imageLoadGeneration;
+	filenamesDone = NO;
+	currentFilesDeletable = NO;
+	slidesBtn.enabled = NO;
+	if (terms.count) [self updateStatusString:NSLocalizedString(@"Searching…", @"Browser search in progress")];
+	else if (!existingPaths) [self updateStatusString:NSLocalizedString(@"Getting filenames...", @"")];
+
+	dispatch_async(imageLoadQueue, ^{
+		BOOL (^cancelled)(void) = ^BOOL{ return self->imageLoadGeneration != generation; };
+		if (cancelled()) return;
+		NSMutableArray<NSString *> *paths = existingPaths ? [existingPaths mutableCopy] : [NSMutableArray array];
+		if (!existingPaths) {
+			NSDirectoryEnumerator *enumerator = CreeveyEnumerator(directory, recurse);
+			for (NSURL *url in enumerator) {
 				@autoreleasepool {
-					if ([appDelegate handledDirectory:url subfolders:recurseSubfolders e:e])
-						continue;
-					if ([appDelegate shouldShowFile:url]) {
-						NSString *aPath = url.path;
-						[filenames addObject:aPath];
-						if (startSlideshowWhenReady && [filesBeingOpened containsObject:aPath])
-							[filesForSlideshow addObject:aPath];
-						if ((++i & 127) == 0)
-							[self updateStatusOnMainThread:^NSString *{
-								return [NSString stringWithFormat:@"%@ (%lu)", loadingMsg, i];
-							}];
-					}
-					if (stopCaching) {
-						[filenames removeAllObjects]; // so it fails count > 0 test below
-						break;
-					}
+					if (cancelled()) return;
+					if (![self->appDelegate handledDirectory:url subfolders:recurse e:enumerator] &&
+						[self->appDelegate shouldShowFile:url]) [paths addObject:url.path];
 				}
 			}
 		}
-		if (filenames.count) {
-			[self updateStatusOnMainThread:^NSString *{
-				return [NSString stringWithFormat:NSLocalizedString(@"Sorting %lu filenames…", @""), filenames.count];
-			}];
-			[filenames sortUsingComparator:self.comparator];
+		[paths sortUsingComparator:comparator];
+		NSArray<NSString *> *candidates = paths;
+		if (category) {
+			NSMutableArray *members = [NSMutableArray array];
+			for (NSString *path in paths) if ([category containsObject:path]) [members addObject:path];
+			candidates = members;
 		}
-		if (currCat) { // currCat > 0 whenever cat changes (see keydown)
-			// this means deleting when a cat is displayed will cause unsightly flashing
-			// but we can live with that for now. maybe temp set currcat to 0?
-			[self clearImageCacheQueue];
-			[displayedFilenames removeAllObjects];
-			if (currCat == 1) {
-				currCat = 0;
-				[displayedFilenames addObjectsFromArray:filenames];
-			} else {
-				for (NSString *path in filenames) {
-					if ([appDelegate.cats[currCat-2] containsObject:path])
-						[displayedFilenames addObject:path];
+		NSArray<NSString *> *matches = candidates;
+		if (terms.count && candidates.count) {
+			NSDictionary<NSString *, NSString *> *catalogues = DYRedditCatalogueSearchIndex(candidates, cancelled);
+			NSMutableArray *found = [NSMutableArray array];
+			for (NSString *path in candidates) {
+				@autoreleasepool {
+					if (cancelled()) return;
+					NSString *text = catalogues[path];
+					if (DYImageSearchMatches(terms, path, ResolveAliasToPath(path), recurse ? directory : nil, text ? @[text] : nil))
+						[found addObject:path];
 				}
 			}
-		} else {
-			[displayedFilenames setArray:filenames];
+			matches = found;
 		}
-		time(&matrixModTime);
-		if (startSlideshowWhenReady) {
-			startSlideshowWhenReady = NO;
-			// set this back to NO so we don't get infinite slideshow looping if a category is selected (initiated by windowDidBecomeMain:)
-			if (filesForSlideshow.count) {
-				NSArray *files = [filesForSlideshow.allObjects sortedArrayUsingComparator:self.comparator];
-				[appDelegate performSelectorOnMainThread:@selector(slideshowFromAppOpen:) withObject:files waitUntilDone:NO]; // this must be called after displayedFilenames is sorted in case it calls back for indexOfFilename:
-			}
-		}
-		filenamesDone = YES;
-		//NSLog(@"got %d files.", [filenames count]);
-	}
-#pragma mark populate matrix
-	@autoreleasepool {
-		DYImageCache *thumbsCache = appDelegate.thumbsCache;
-		[self removeAllPathsFromAccessedFilesArray];
+		BOOL deletable = matches.count && [NSFileManager.defaultManager isDeletableFileAtPath:matches.firstObject];
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (cancelled()) return;
+			[self applyBrowserPaths:paths matches:matches deletable:deletable comparator:comparator];
+		});
+	});
+}
 
-		NSUInteger i = 0;
-		NSMutableIndexSet *selectedIndexes = [NSMutableIndexSet indexSet];
-		if (displayedFilenames.count > 0) {
-			loadingDone = NO;
-			dispatch_async(dispatch_get_main_queue(), ^{
-				slidesBtn.enabled = YES;
-			});
-			currentFilesDeletable = [NSFileManager.defaultManager isDeletableFileAtPath:displayedFilenames[0]];
-		
-			NSUInteger numFiles = displayedFilenames.count;
-			NSUInteger maxThumbs = [NSUserDefaults.standardUserDefaults
-									integerForKey:@"maxThumbsToLoad"];
-		
-			for (; i<numFiles; ++i) {
-				if (stopCaching) {
-					//NSLog(@"aborted1 %@", origPath);
-					break;
-				}
-				NSString *origPath = displayedFilenames[i];
-				NSString *resolvedPath = ResolveAliasToPath(origPath);
-				BOOL isVideo = FileIsPreviewableVideo(resolvedPath);
-				double startFraction = isVideo ? DYVideoThumbnailStartFraction() : 0;
-				NSImage *cachedImage = [thumbsCache imageForKeyInvalidatingCacheIfNecessary:resolvedPath];
-				// what happens if another window happens to invalidate a thumb that we started "access" to?
-				// Actually it won't matter if we make too many calls to endAccess:, worst case is we'll have to recache it at some point.
-				dispatch_async(dispatch_get_main_queue(), ^{
-					if (isVideo && DYVideoThumbnailStartFraction() != startFraction) {
-						[imgMatrix addImage:nil withFilename:origPath];
-					} else {
-						[imgMatrix addImage:cachedImage withFilename:origPath];
-					}
-				});
-				if (cachedImage != nil) {
-					[thumbsCache beginAccess:resolvedPath];
-					[_accessedLock lock];
-					[_accessedFiles addObject:origPath];
-					[_accessedLock unlock];
-				}
-				if ([filesBeingOpened containsObject:origPath])
-					[selectedIndexes addIndex:i];
+- (void)applyBrowserPaths:(NSArray<NSString *> *)paths matches:(NSArray<NSString *> *)matches
+				deletable:(BOOL)deletable comparator:(NSComparator)comparator {
+	NSArray *selection = filesBeingOpened.count ? filesBeingOpened.allObjects : imgMatrix.selectedFilenames;
+	BOOL openSlideshow = startSlideshowWhenReady;
+	startSlideshowWhenReady = NO;
+	[filesBeingOpened removeAllObjects];
+	[self clearImageCacheQueue];
+	[self removeAllPathsFromAccessedFilesArray];
+	[filenames setArray:paths];
+	[displayedFilenames setArray:matches];
+	needsDirectoryListing = NO;
+	time(&matrixModTime);
+	currentFilesDeletable = deletable;
+	filenamesDone = YES;
+	[imgMatrix replaceFilenames:matches];
+	[imgMatrix selectFilenames:selection comparator:comparator];
+	slidesBtn.enabled = matches.count > 0;
+	[self updateStatusFld];
 
-				// now, to simulate the original behavior, add a certain number of
-				// images to the queue automatically
-				if (cachedImage == nil && i < maxThumbs) {
-					[imageCacheQueueLock lock];
-					[secondaryImageCacheQueue addObject:[[DYMatrixFileInfo alloc] initWithPath:origPath index:i]];
-					[imageCacheQueueLock unlockWithCondition:1];
-				}
-			}
-		}
-		loadingDone = (i==displayedFilenames.count);
-		/*if (i) {
-		 NSTimeInterval delta = NSDate.timeIntervalSinceReferenceDate - imgloadstarttime;
-		 NSLog(@"%d files/%f secs = %f/s; %f s/file", i, delta,
-		 i / delta, delta/i);
-		 }*/
-		if (myThreadTime == lastThreadTime) {
-			[self performSelectorOnMainThread:@selector(updateStatusFld) withObject:nil waitUntilDone:NO];
-			if (thePath)
-				dispatch_async(dispatch_get_main_queue(), ^{
-					[_fileWatcher watchDirectory:thePath];
-				});
-		}
-		if (loadingDone && filesBeingOpened.count) {
-			[filesBeingOpened removeAllObjects];
-			if (myThreadTime == lastThreadTime && selectedIndexes.count)
-				dispatch_async(dispatch_get_main_queue(), ^{
-					if ([thePath isEqualToString:dirBrowserDelegate.currentResolvedPath])
-						[imgMatrix scrollToFirstSelected:selectedIndexes];
-				});
-		}
-		[loadImageLock unlock];
-	}
+	NSUInteger preloadCount = MIN(matches.count, (NSUInteger)MAX(0, [NSUserDefaults.standardUserDefaults integerForKey:@"maxThumbsToLoad"]));
+	[imageCacheQueueLock lock];
+	for (NSUInteger i = 0; i < preloadCount; i++)
+		[secondaryImageCacheQueue addObject:[[DYMatrixFileInfo alloc] initWithPath:matches[i] index:i]];
+	[imageCacheQueueLock unlockWithCondition:imageCacheQueue.count || secondaryImageCacheQueue.count ? 1 : 0];
+	if (openSlideshow && imgMatrix.selectedFilenames.count) [appDelegate slideshowFromAppOpen:imgMatrix.selectedFilenames];
+}
+
+- (IBAction)browserSearchChanged:(id)sender {
+	NSArray<NSString *> *terms = DYImageSearchTerms(self.searchField.stringValue);
+	if ([terms isEqualToArray:searchTerms]) return;
+	searchTerms = terms;
+	++imageLoadGeneration;
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(applyBrowserSearch) object:nil];
+	[self performSelector:@selector(applyBrowserSearch) withObject:nil afterDelay:terms.count ? 0.18 : 0];
+}
+
+- (void)applyBrowserSearch {
+	[self reloadImagesEnumerating:NO];
 }
 
 - (IBAction)displayDir:(id)sender {
-	stopCaching = 1;
-	currentFilesDeletable = NO;
-	filenamesDone = NO;
-	currCat = 0;
-	slidesBtn.enabled = NO;
-	NSString *currentPath = [dirBrowserDelegate path];
-	_subfoldersButton.enabled = ![currentPath isEqualToString:@"/"]; // let's not ever load up the entire file system
-	if (self.wantsSubfolders && sender) { // sender is dirBrowserDelegate when non-nil
-		if (![currentPath hasPrefix:_recurseRoot]) {
-			self.wantsSubfolders = NO;
-			_subfoldersButton.state = NSControlStateValueOff;
-		}
+	NSString *currentPath = self.path;
+	_subfoldersButton.enabled = ![currentPath isEqualToString:@"/"];
+	if (self.wantsSubfolders && sender && ![currentPath hasPrefix:_recurseRoot]) {
+		self.wantsSubfolders = NO;
+		_subfoldersButton.state = NSControlStateValueOff;
 	}
-	[self updateStatusString:NSLocalizedString(@"Getting filenames...", @"")];
+	if (![_fileWatcher.path isEqualToString:currentPath]) {
+		[self clearImageCacheQueue];
+		[imgMatrix replaceFilenames:@[]];
+		[displayedFilenames removeAllObjects];
+	}
+	currCat = 0;
 	[self.window setTitleWithRepresentedFilename:currentPath];
-	[NSThread detachNewThreadSelector:@selector(loadImages:)
-							 toTarget:self withObject:currentPath];
+	[self reloadImagesEnumerating:YES];
 }
+
 
 - (IBAction)setRecurseSubfolders:(id)sender {
 	NSButton *button = sender;
@@ -954,13 +917,7 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 			// but we're reloading anyway, it's OK
 		}
 		
-		stopCaching = 1; // don't need to lock, not changing anything
-		currentFilesDeletable = NO; // dup code from displayDir?
-		filenamesDone = NO;
-		slidesBtn.enabled = NO;
-		[NSThread detachNewThreadSelector:@selector(loadImages:)
-								 toTarget:self
-							   withObject:nil];
+		[self reloadImagesEnumerating:NO];
 		return;
 	}
 	[super keyDown:e];
@@ -975,18 +932,7 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 - (void)windowDidBecomeMain:(NSNotification *)aNotification {
 	[self updateExifInfo];
 	_background = NO;
-	if (filenamesDone && currCat) { // reload in case category membership of certain files changed;
-		// ** we should probably notify when cats change instead
-		// ** and also handle the case where you change something's category so it no longer belongs in the current view
-		stopCaching = 1;
-		[loadImageLock lock];
-		// make reloading less bad by saving selection
-		[filesBeingOpened addObjectsFromArray:imgMatrix.selectedFilenames];
-		[loadImageLock unlock];
-		[NSThread detachNewThreadSelector:@selector(loadImages:)
-								 toTarget:self
-							   withObject:nil];
-	}
+	if (filenamesDone && currCat) [self reloadImagesEnumerating:NO];
 }
 
 // the existence of this method enables the '+' button in the tab bar
@@ -1226,7 +1172,7 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 			NSString *origPath = d->path, *theFile = ResolveAliasToPath(origPath);
 			BOOL isVideo = FileIsPreviewableVideo(theFile);
 			double startFraction = isVideo ? DYVideoThumbnailStartFraction() : 0;
-			NSImage *thumb = isVideo ? [thumbsCache imageForKeyInvalidatingCacheIfNecessary:theFile] : [thumbsCache imageForKey:theFile];
+			NSImage *thumb = [thumbsCache imageForKeyInvalidatingCacheIfNecessary:theFile];
 			BOOL addedToCache = NO;
 			if (thumb) {
 				[thumbsCache beginAccess:theFile];
@@ -1235,7 +1181,7 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 				// we're rolling our own cancelPreviousPerformRequestsWithTarget here
 				// before updating the status field in the main thread, we check if anyone else has modified it (or dispatched a block to modify it) after the timeStamp
 				[self updateStatusOnMainThread:^NSString *{
-					if (imgMatrix.numCells == 0) return nil; // don't set status string if there are no thumbs (could happen if a file is in the queue when the path changes)
+					if (!filenamesDone || imgMatrix.numCells == 0) return nil;
 					[_accessedLock lock];
 					NSUInteger k = _accessedFiles.count;
 					[_accessedLock unlock];

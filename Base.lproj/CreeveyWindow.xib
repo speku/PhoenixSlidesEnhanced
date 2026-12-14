@@ -11,6 +11,7 @@
                 <outlet property="bottomStatusFld" destination="422" id="494"/>
                 <outlet property="dirBrowser" destination="369" id="495"/>
                 <outlet property="imgMatrix" destination="372" id="496"/>
+                <outlet property="searchField" destination="Bsr-sr-Ctl" id="Bsr-sr-Out"/>
                 <outlet property="slidesBtn" destination="368" id="497"/>
                 <outlet property="statusFld" destination="367" id="511"/>
                 <outlet property="subfoldersButton" destination="370" id="eiX-vT-wMP"/>
@@ -36,7 +37,7 @@
                                 <autoresizingMask key="autoresizingMask"/>
                                 <subviews>
                                     <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="367">
-                                        <rect key="frame" x="17" y="8" width="251" height="14"/>
+                                        <rect key="frame" x="17" y="8" width="89" height="14"/>
                                         <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" sendsActionOnEndEditing="YES" alignment="left" placeholderString="0 files" id="515">
                                             <font key="font" metaFont="smallSystem"/>
                                             <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
@@ -64,9 +65,23 @@ DQ
                                         <connections>
                                             <action selector="displayDir:" target="-2" id="510"/>
                                             <outlet property="delegate" destination="205" id="509"/>
-                                            <outlet property="nextKeyView" destination="372" id="415"/>
+                                            <outlet property="nextKeyView" destination="Bsr-sr-Ctl" id="415"/>
                                         </connections>
                                     </customView>
+                                    <searchField horizontalCompressionResistancePriority="245" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="Bsr-sr-Ctl">
+                                        <rect key="frame" x="111" y="4" width="154" height="22"/>
+                                        <constraints>
+                                            <constraint firstAttribute="width" constant="154" priority="730" id="Bsr-sr-Wdt"/>
+                                            <constraint firstAttribute="width" relation="greaterThanOrEqual" constant="64" priority="740" id="Bsr-sr-Min"/>
+                                        </constraints>
+                                        <searchFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" controlSize="small" placeholderString="Search" id="Bsr-sr-Cel">
+                                            <font key="font" metaFont="smallSystem"/>
+                                        </searchFieldCell>
+                                        <connections>
+                                            <action selector="browserSearchChanged:" target="-2" id="Bsr-sr-Act"/>
+                                            <outlet property="nextKeyView" destination="372" id="Bsr-sr-Next"/>
+                                        </connections>
+                                    </searchField>
                                     <button toolTip="Search all subfolders for images (slower)." horizontalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="370">
                                         <rect key="frame" x="272" y="7" width="98" height="16"/>
                                         <buttonCell key="cell" type="check" title="Subfolders ⌘F" bezelStyle="regularSquare" imagePosition="left" alignment="left" controlSize="small" inset="2" id="517">
@@ -82,7 +97,9 @@ DQ
                                 </subviews>
                                 <constraints>
                                     <constraint firstItem="369" firstAttribute="leading" secondItem="361" secondAttribute="leading" id="0Gt-bq-klX"/>
-                                    <constraint firstItem="370" firstAttribute="leading" secondItem="367" secondAttribute="trailing" constant="7" id="EpI-9y-Bxb"/>
+                                    <constraint firstItem="370" firstAttribute="leading" secondItem="Bsr-sr-Ctl" secondAttribute="trailing" constant="7" id="EpI-9y-Bxb"/>
+                                    <constraint firstItem="Bsr-sr-Ctl" firstAttribute="leading" secondItem="367" secondAttribute="trailing" constant="7" id="Bsr-sr-Pad"/>
+                                    <constraint firstItem="Bsr-sr-Ctl" firstAttribute="centerY" secondItem="370" secondAttribute="centerY" id="Bsr-sr-Ctr"/>
                                     <constraint firstItem="368" firstAttribute="centerY" secondItem="367" secondAttribute="centerY" id="OXe-9M-d3l"/>
                                     <constraint firstItem="368" firstAttribute="centerY" secondItem="370" secondAttribute="centerY" id="PUe-ei-kG0"/>
                                     <constraint firstAttribute="bottom" secondItem="368" secondAttribute="bottom" constant="5" id="SQc-ZC-bql"/>

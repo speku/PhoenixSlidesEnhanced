@@ -16,8 +16,10 @@
 @property (weak) IBOutlet NSTextField *statusFld;
 @property (weak) IBOutlet NSTextField *bottomStatusFld;
 @property (weak) IBOutlet NSButton *subfoldersButton;
+@property (weak) IBOutlet NSSearchField *searchField;
 
 - (IBAction)setRecurseSubfolders:(id)sender;
+- (IBAction)browserSearchChanged:(id)sender;
 
 // accessors
 @property (nonatomic, readonly) NSString *path;
@@ -29,6 +31,7 @@
 - (NSUInteger)indexOfFilename:(NSString *)s;
 @property (nonatomic, readonly) BOOL currentFilesDeletable;
 @property (nonatomic, readonly) BOOL filenamesDone;
+@property (nonatomic, readonly) BOOL searchActive;
 @property (nonatomic) short sortOrder;
 - (void)changeSortOrder:(short int)n;
 @property (nonatomic, readonly) NSComparator comparator;

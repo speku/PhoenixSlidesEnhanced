@@ -28,6 +28,10 @@
 		F234C0180810E9B700175D50 /* DYImageCache.m in Sources */ = {isa = PBXBuildFile; fileRef = F234C0160810E9B700175D50 /* DYImageCache.m */; };
 		F2391DE32AE908750093D339 /* DYVideoPreview.h in Headers */ = {isa = PBXBuildFile; fileRef = F2391DE12AE908750093D339 /* DYVideoPreview.h */; };
 		F2391DE42AE908750093D339 /* DYVideoPreview.m in Sources */ = {isa = PBXBuildFile; fileRef = F2391DE22AE908750093D339 /* DYVideoPreview.m */; };
+		D2BD41000000000000000006 /* DYImageSearch.m in Sources */ = {isa = PBXBuildFile; fileRef = D2BD41000000000000000001 /* DYImageSearch.m */; };
+		D2BD41000000000000000007 /* DYRedditCatalogue.m in Sources */ = {isa = PBXBuildFile; fileRef = D2BD41000000000000000002 /* DYRedditCatalogue.m */; };
+		D2BD41000000000000000008 /* reddit-catalogue.js in Resources */ = {isa = PBXBuildFile; fileRef = D2BD41000000000000000003 /* reddit-catalogue.js */; };
+		D2BD4100000000000000000A /* JavaScriptCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D2BD41000000000000000009 /* JavaScriptCore.framework */; };
 		F23DC5130A86CEF7005E49FD /* slideshow.tif in Resources */ = {isa = PBXBuildFile; fileRef = F23DC5120A86CEF7005E49FD /* slideshow.tif */; };
 		F23F405A2B81979E0048E5A4 /* NSColor+TextColor.h in Headers */ = {isa = PBXBuildFile; fileRef = F23F40582B81979E0048E5A4 /* NSColor+TextColor.h */; };
 		F23F405B2B81979E0048E5A4 /* NSColor+TextColor.m in Sources */ = {isa = PBXBuildFile; fileRef = F23F40592B81979E0048E5A4 /* NSColor+TextColor.m */; };
@@ -152,6 +156,12 @@
 		F234C0160810E9B700175D50 /* DYImageCache.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = DYImageCache.m; sourceTree = "<group>"; };
 		F2391DE12AE908750093D339 /* DYVideoPreview.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DYVideoPreview.h; sourceTree = "<group>"; };
 		F2391DE22AE908750093D339 /* DYVideoPreview.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = DYVideoPreview.m; sourceTree = "<group>"; };
+		D2BD41000000000000000001 /* DYImageSearch.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = DYImageSearch.m; sourceTree = "<group>"; };
+		D2BD41000000000000000002 /* DYRedditCatalogue.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = DYRedditCatalogue.m; sourceTree = "<group>"; };
+		D2BD41000000000000000003 /* reddit-catalogue.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = reddit-catalogue.js; path = vendor/image-download-core/reddit-catalogue.js; sourceTree = "<group>"; };
+		D2BD41000000000000000004 /* DYImageSearch.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DYImageSearch.h; sourceTree = "<group>"; };
+		D2BD41000000000000000005 /* DYRedditCatalogue.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DYRedditCatalogue.h; sourceTree = "<group>"; };
+		D2BD41000000000000000009 /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 		F23DC5120A86CEF7005E49FD /* slideshow.tif */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = slideshow.tif; sourceTree = "<group>"; };
 		F23F40582B81979E0048E5A4 /* NSColor+TextColor.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = "NSColor+TextColor.h"; sourceTree = "<group>"; };
 		F23F40592B81979E0048E5A4 /* NSColor+TextColor.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = "NSColor+TextColor.m"; sourceTree = "<group>"; };
@@ -256,6 +266,7 @@
 				8D11072F0486CEB800E47090 /* Cocoa.framework in Frameworks */,
 				8E2CD08A2EF0DE03004D5C2D /* AVFoundation.framework in Frameworks */,
 				F2391DE62AE908750093D339 /* VideoToolbox.framework in Frameworks */,
+				D2BD4100000000000000000A /* JavaScriptCore.framework in Frameworks */,
 				F2EFCFC20963D99F0033F328 /* libjpeg.a in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -272,6 +283,11 @@
 				F234C0160810E9B700175D50 /* DYImageCache.m */,
 				F2391DE12AE908750093D339 /* DYVideoPreview.h */,
 				F2391DE22AE908750093D339 /* DYVideoPreview.m */,
+				D2BD41000000000000000001 /* DYImageSearch.m */,
+				D2BD41000000000000000002 /* DYRedditCatalogue.m */,
+				D2BD41000000000000000003 /* reddit-catalogue.js */,
+				D2BD41000000000000000004 /* DYImageSearch.h */,
+				D2BD41000000000000000005 /* DYRedditCatalogue.h */,
 				F2AE88E707EB877D008F2193 /* DirBrowserDelegate.h */,
 				F2AE88E807EB877D008F2193 /* DirBrowserDelegate.m */,
 				F2AE890C07EB9BB7008F2193 /* CreeveyController.h */,
@@ -294,6 +310,7 @@
 				1058C7A1FEA54F0111CA2CBB /* Cocoa.framework */,
 				8E2CD08B2EF0DE03004D5C2D /* AVFoundation.framework */,
 				F2391DE52AE908750093D339 /* VideoToolbox.framework */,
+				D2BD41000000000000000009 /* JavaScriptCore.framework */,
 			);
 			name = "Linked Frameworks";
 			sourceTree = "<group>";
@@ -585,6 +602,7 @@
 				F254E9940891A7FB00DE9C38 /* EXIF.strings in Resources */,
 				F28C1E1D0A86723000682516 /* general.gif in Resources */,
 				F202E2C319170DCD00EDDCEC /* CreeveyWindow.xib in Resources */,
+				D2BD41000000000000000008 /* reddit-catalogue.js in Resources */,
 				F202E2B719170B9800EDDCEC /* DYJpegtranPanel.xib in Resources */,
 				F2BE50162B05AB080024FD34 /* Localizable.xcstrings in Resources */,
 				F276A7461B4095F50045E67A /* ThumbnailContextMenu.xib in Resources */,
@@ -613,6 +631,8 @@
 				F2FFD7C92B2805C100036217 /* dcraw.c in Sources */,
 				F234C0180810E9B700175D50 /* DYImageCache.m in Sources */,
 				F2391DE42AE908750093D339 /* DYVideoPreview.m in Sources */,
+				D2BD41000000000000000006 /* DYImageSearch.m in Sources */,
+				D2BD41000000000000000007 /* DYRedditCatalogue.m in Sources */,
 				F28CA6B2085DF4590045386B /* NSIndexSetSymDiffExtension.m in Sources */,
 				F2FE4FCA08842F5500550533 /* DYJpegtran.m in Sources */,
 				F23F405B2B81979E0048E5A4 /* NSColor+TextColor.m in Sources */,
@@ -765,12 +785,12 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "Phoenix Slides.entitlements";
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 47;
+				CURRENT_PROJECT_VERSION = 48;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/libjpeg";
-				MARKETING_VERSION = 1.17.0;
+				MARKETING_VERSION = 1.18.0;
 				PRODUCT_BUNDLE_IDENTIFIER = net.blyt.phoenixslides;
 				PRODUCT_NAME = "Phoenix Slides";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -789,13 +809,13 @@
 				CLANG_ENABLE_OBJC_ARC = YES;
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "Phoenix Slides.entitlements";
-				CURRENT_PROJECT_VERSION = 47;
+				CURRENT_PROJECT_VERSION = 48;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/libjpeg";
-				MARKETING_VERSION = 1.17.0;
+				MARKETING_VERSION = 1.18.0;
 				PRODUCT_BUNDLE_IDENTIFIER = net.blyt.phoenixslides;
 				PRODUCT_NAME = "Phoenix Slides";
 				SWIFT_EMIT_LOC_STRINGS = YES;
