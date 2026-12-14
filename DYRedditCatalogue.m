@@ -8,19 +8,32 @@
 NSString * const DYRedditCatalogueFilename = @"reddit-catalogue.json";
 static const NSUInteger MaxCatalogueBytes = 64 * 1024 * 1024;
 
-static NSString *ReadCatalogue(NSString *directory) {
+static int OpenCatalogue(NSString *directory, struct stat *info) {
 	NSString *path = [directory stringByAppendingPathComponent:DYRedditCatalogueFilename];
 	int descriptor = open(path.fileSystemRepresentation, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
-	if (descriptor == -1) return nil;
-	struct stat info;
-	if (fstat(descriptor, &info) == -1 || !S_ISREG(info.st_mode) || info.st_size <= 0 || info.st_size > (off_t)MaxCatalogueBytes) {
+	if (descriptor != -1 && (fstat(descriptor, info) == -1 || !S_ISREG(info->st_mode) ||
+		info->st_size <= 0 || info->st_size > (off_t)MaxCatalogueBytes)) {
 		close(descriptor);
-		return nil;
+		return -1;
 	}
+	return descriptor;
+}
+
+static NSString *ReadCatalogue(int descriptor, NSUInteger size) {
 	NSFileHandle *handle = [[NSFileHandle alloc] initWithFileDescriptor:descriptor closeOnDealloc:YES];
-	NSData *data = [handle readDataUpToLength:(NSUInteger)info.st_size + 1 error:NULL];
+	NSData *data = [handle readDataUpToLength:size + 1 error:NULL];
 	[handle closeAndReturnError:NULL];
-	return data.length == (NSUInteger)info.st_size ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+	return data.length == size ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+}
+
+static JSValue *LoadCatalogueCodec(void) {
+	NSURL *url = [NSBundle.mainBundle URLForResource:@"reddit-catalogue" withExtension:@"js"];
+	NSString *script = url ? [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL] : nil;
+	if (!script) return nil;
+	JSContext *context = [[JSContext alloc] init];
+	[context evaluateScript:script withSourceURL:url];
+	JSValue *codec = context[@"RedditCatalogueCodec"];
+	return codec.isObject ? codec : nil;
 }
 
 NSDictionary<NSString *, NSString *> *DYRedditCatalogueSearchIndex(NSArray<NSString *> *paths, BOOL (^shouldCancel)(void)) {
@@ -33,24 +46,19 @@ NSDictionary<NSString *, NSString *> *DYRedditCatalogueSearchIndex(NSArray<NSStr
 		[directoryPaths addObject:path];
 	}
 
-	JSContext *context = nil;
 	JSValue *codec = nil;
 	NSMutableDictionary<NSString *, NSString *> *index = [NSMutableDictionary dictionary];
 	for (NSString *directory in pathsByDirectory) {
 		@autoreleasepool {
 			if (shouldCancel && shouldCancel()) return @{};
-			NSString *catalogue = ReadCatalogue(directory);
+			struct stat info;
+			int descriptor = OpenCatalogue(directory, &info);
+			if (descriptor == -1) continue;
+			NSString *catalogue = ReadCatalogue(descriptor, (NSUInteger)info.st_size);
 			if (!catalogue) continue;
 			if (shouldCancel && shouldCancel()) return @{};
-			if (!codec) {
-				NSURL *url = [NSBundle.mainBundle URLForResource:@"reddit-catalogue" withExtension:@"js"];
-				NSString *script = url ? [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL] : nil;
-				if (!script) return @{};
-				context = [[JSContext alloc] init];
-				[context evaluateScript:script withSourceURL:url];
-				codec = context[@"RedditCatalogueCodec"];
-				if (!codec.isObject) return @{};
-			}
+			if (!codec) codec = LoadCatalogueCodec();
+			if (!codec) return @{};
 
 			NSArray<NSString *> *directoryPaths = pathsByDirectory[directory];
 			NSArray<NSString *> *names = [directoryPaths valueForKey:@"lastPathComponent"];
@@ -64,4 +72,40 @@ NSDictionary<NSString *, NSString *> *DYRedditCatalogueSearchIndex(NSArray<NSStr
 		}
 	}
 	return [index copy];
+}
+
+NSDictionary<NSString *, NSURL *> *DYRedditCatalogueLinksForFile(NSString *path) {
+	struct stat info;
+	int descriptor = OpenCatalogue(path.stringByDeletingLastPathComponent, &info);
+	if (descriptor == -1) return nil;
+	// An export can replace the catalogue atomically or rewrite it in place.
+	NSString *identity = [NSString stringWithFormat:@"%d:%llu:%lld:%lld:%ld:%lld:%ld", info.st_dev,
+		(unsigned long long)info.st_ino, (long long)info.st_size, (long long)info.st_mtimespec.tv_sec,
+		info.st_mtimespec.tv_nsec, (long long)info.st_ctimespec.tv_sec, info.st_ctimespec.tv_nsec];
+	static NSCache<NSString *, NSDictionary<NSString *, NSArray *> *> *cache;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		cache = [[NSCache alloc] init];
+		cache.countLimit = 32;
+		cache.totalCostLimit = MaxCatalogueBytes;
+	});
+	NSDictionary<NSString *, NSArray *> *posts = [cache objectForKey:identity];
+	if (posts) {
+		close(descriptor);
+	} else {
+		NSString *catalogue = ReadCatalogue(descriptor, (NSUInteger)info.st_size);
+		if (!catalogue) return nil;
+		JSValue *rows = [LoadCatalogueCodec() invokeMethod:@"mediaPostIndex" withArguments:@[catalogue]];
+		if (!rows.isArray) return nil;
+		NSMutableDictionary<NSString *, NSArray *> *index = [NSMutableDictionary dictionary];
+		for (NSArray *row in rows.toArray) index[row[0]] = row;
+		posts = [index copy];
+		[cache setObject:posts forKey:identity cost:(NSUInteger)info.st_size];
+	}
+	NSArray *post = posts[path.lastPathComponent.precomposedStringWithCanonicalMapping];
+	if (!post) return nil;
+	NSURL *postURL = [NSURL URLWithString:[NSString stringWithFormat:@"https://www.reddit.com/comments/%@/", post[1]]];
+	if (![post[2] isKindOfClass:NSString.class]) return @{@"post": postURL};
+	NSURL *subredditURL = [NSURL URLWithString:[NSString stringWithFormat:@"https://www.reddit.com/r/%@/", post[2]]];
+	return @{@"post": postURL, @"subreddit": subredditURL};
 }

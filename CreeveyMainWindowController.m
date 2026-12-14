@@ -1076,6 +1076,10 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 	return nil;
 }
 
+- (NSDictionary<NSString *, NSURL *> *)wrappingMatrixRedditLinksForFile:(NSString *)filename {
+	return DYRedditCatalogueLinksForFile(filename);
+}
+
 // this thread runs forever, waiting for objects to be added to its queue
 - (void)thumbLoader:(id)arg { @autoreleasepool {
 	NSThread.currentThread.name = @"thumbLoader:";

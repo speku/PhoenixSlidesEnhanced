@@ -1718,8 +1718,19 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	self.openWithAppURLs = nil;
 }
 
-static NSMenu *menuWithUnavailableSubmenu(void) {
-	NSMenu *menu = [(id)NSApp.delegate thumbnailContextMenu];
+- (void)openRedditLink:(NSMenuItem *)sender {
+	[NSWorkspace.sharedWorkspace openURL:sender.representedObject];
+}
+
+- (void)addRedditLink:(NSURL *)url title:(NSString *)title toMenu:(NSMenu *)menu {
+	if (!url) return;
+	NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:@selector(openRedditLink:) keyEquivalent:@""];
+	item.target = self;
+	item.representedObject = url;
+	[menu addItem:item];
+}
+
+static NSMenu *menuWithUnavailableSubmenu(NSMenu *menu) {
 	NSMenu *openWithMenu = [[NSMenu alloc] init];
 	NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:NSLocalizedString(@"None Available", @"") action:NULL keyEquivalent:@""];
 	[openWithMenu addItem:item];
@@ -1751,11 +1762,22 @@ static NSMenu *menuWithUnavailableSubmenu(void) {
 			return nil;
 	}
 
+	NSMenu *menu = [[appDelegate thumbnailContextMenu] copy];
+	if (cellNum < numCells && NSPointInRect(mouseLoc, self.bounds) &&
+		[delegate respondsToSelector:@selector(wrappingMatrixRedditLinksForFile:)]) {
+		NSDictionary<NSString *, NSURL *> *links = [delegate wrappingMatrixRedditLinksForFile:filenames[cellNum]];
+		if (links.count) {
+			if (!menu.itemArray.lastObject.separatorItem) [menu addItem:[NSMenuItem separatorItem]];
+			[self addRedditLink:links[@"post"] title:NSLocalizedString(@"Open Reddit Post", @"Thumbnail context menu") toMenu:menu];
+			[self addRedditLink:links[@"subreddit"] title:NSLocalizedString(@"Open Subreddit", @"Thumbnail context menu") toMenu:menu];
+		}
+	}
+
 	NSURL *firstFile = [NSURL fileURLWithPath:filenames[selectedIndexes.firstIndex] isDirectory:NO];
 	NSArray *allApplications = (NSArray *)CFBridgingRelease(LSCopyApplicationURLsForURL((__bridge CFURLRef)firstFile, kLSRolesViewer|kLSRolesEditor));
 	if (allApplications == nil) {
 		// fail gracefully if the file is not openable
-		return menuWithUnavailableSubmenu();
+		return menuWithUnavailableSubmenu(menu);
 	}
 	NSMutableArray *filteredApplications = [NSMutableArray array];
 	NSString *selfIdentifier = NSBundle.mainBundle.bundleIdentifier;
@@ -1769,7 +1791,7 @@ static NSMenu *menuWithUnavailableSubmenu(void) {
 		[filteredApplications addObject:app];
 	}
 	if (filteredApplications.count == 0) {
-		return menuWithUnavailableSubmenu();
+		return menuWithUnavailableSubmenu(menu);
 	}
 	// In macOS 10.15 and later, the first element should be the "best available" app, but the rest of the list still needs to be sorted.
 	NSURL *defaultApp = nil;
@@ -1809,7 +1831,6 @@ static NSMenu *menuWithUnavailableSubmenu(void) {
 		[openWithMenu insertItem:[NSMenuItem separatorItem] atIndex:1];
 	}
 	self.openWithAppURLs = [sortedApplications copy];
-    NSMenu *menu = [appDelegate thumbnailContextMenu];
 	[menu itemAtIndex:0].submenu = openWithMenu;
 	return menu;
 }
