@@ -89,40 +89,67 @@
     }
   }
 
+  function* cataloguePosts(catalogue) {
+    if (!catalogue) return;
+    for (const [id, entry] of Object.entries(catalogue.posts)) {
+      if (id.length > 0 && id.length <= 32 && !/[^a-z0-9]/i.test(id) && isObject(entry) && isObject(entry.post) &&
+        typeof entry.post.id === 'string' && entry.post.id.toLowerCase() === id.toLowerCase() &&
+        Array.isArray(entry.images)) yield [id, entry];
+    }
+  }
+
+  function* mediaEntries(entry) {
+    for (const image of entry.images) {
+      const name = isObject(image) && portableFilename(image.filename);
+      if (name) yield [name, image];
+    }
+  }
+
   // Both the inputs and the returned records are in the same order. Only the
   // saved media entry and its post contribute fields, even in a gallery.
   function searchIndex(text, filenames) {
     const catalogue = parse(text);
     const matchesByName = new Map();
     const names = filenames.map(name => name.normalize());
-    if (catalogue) {
-      const requestedNames = new Set(names);
-      for (const [id, entry] of Object.entries(catalogue.posts)) {
-        if (!/^[a-z0-9]{1,32}$/i.test(id) || !isObject(entry) || !isObject(entry.post) ||
-          typeof entry.post.id !== 'string' || entry.post.id.toLowerCase() !== id.toLowerCase() || !Array.isArray(entry.images)) continue;
-        let postFields;
-        for (const image of entry.images) {
-          if (!isObject(image)) continue;
-          const name = portableFilename(image.filename);
-          if (!requestedNames.has(name)) continue;
-          let fields = matchesByName.get(name);
-          if (!fields) matchesByName.set(name, fields = new Set());
-          if (!postFields) {
-            postFields = new Set([id]);
-            collectText(catalogue.subreddit, postFields);
-            for (const [key, value] of Object.entries(entry)) {
-              if (key !== 'images') collectText(value, postFields);
-            }
+    const requestedNames = new Set(names);
+    for (const [id, entry] of cataloguePosts(catalogue)) {
+      let postFields;
+      for (const [name, image] of mediaEntries(entry)) {
+        if (!requestedNames.has(name)) continue;
+        let fields = matchesByName.get(name);
+        if (!fields) matchesByName.set(name, fields = new Set());
+        if (!postFields) {
+          postFields = new Set([id]);
+          collectText(catalogue.subreddit, postFields);
+          for (const [key, value] of Object.entries(entry)) {
+            if (key !== 'images') collectText(value, postFields);
           }
-          for (const field of postFields) fields.add(field);
-          collectText(image, fields);
         }
+        for (const field of postFields) fields.add(field);
+        collectText(image, fields);
       }
     }
     return names.map(name => [...(matchesByName.get(name) || [])].join('\n'));
   }
 
-  const codec = Object.freeze({ CATALOGUE_FILENAME, buildEntry, buildSnapshot, parse, searchIndex });
+  // Return destination identifiers, never URLs taken from the catalogue.
+  function mediaPostIndex(text) {
+    const catalogue = parse(text);
+    const postsByName = new Map();
+    for (const [id, entry] of cataloguePosts(catalogue)) {
+      const postId = id.toLowerCase();
+      const subreddit = [entry.post.subreddit, catalogue.subreddit]
+        .find(value => typeof value === 'string' && value.length > 0 && value.length <= 21 && !/[^a-z0-9_]/i.test(value)) || null;
+      for (const [name, image] of mediaEntries(entry)) {
+        if (image.state !== undefined && image.state !== 'complete') continue;
+        const namedPost = /^rd1__post-([a-z0-9]+)__/i.exec(name)?.[1].toLowerCase();
+        if (!postsByName.has(name) || namedPost === postId) postsByName.set(name, [postId, subreddit]);
+      }
+    }
+    return Array.from(postsByName, ([name, post]) => [name, ...post]);
+  }
+
+  const codec = Object.freeze({ CATALOGUE_FILENAME, buildEntry, buildSnapshot, parse, searchIndex, mediaPostIndex });
   if (typeof module !== 'undefined' && module.exports) module.exports = codec;
   else globalThis.RedditCatalogueCodec = codec;
 })();
