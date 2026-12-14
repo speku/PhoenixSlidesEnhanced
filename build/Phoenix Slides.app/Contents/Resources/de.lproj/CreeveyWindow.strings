@@ -17,6 +17,9 @@
 /* Class = "NSTextFieldCell"; placeholderString = "No images selected"; ObjectID = "518"; */
 "518.placeholderString" = "No images selected";
 
+/* Class = "NSSearchFieldCell"; placeholderString = "Search"; ObjectID = "Bsr-sr-Cel"; */
+"Bsr-sr-Cel.placeholderString" = "Suchen";
+
 /* Class = "NSButton"; ibShadowedToolTip = "Regenerate GIFs for visible videos at the current thumbnail size."; ObjectID = "VAP-reg-Ctl"; */
 "VAP-reg-Ctl.ibShadowedToolTip" = "Erzeugt GIFs für sichtbare Videos in der aktuellen Miniaturgröße neu.";
 
