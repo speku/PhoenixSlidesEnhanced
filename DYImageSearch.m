@@ -66,21 +66,36 @@ static NSString *MetadataSearchText(NSString *path) {
 }
 
 BOOL DYImageSearchMatches(NSArray<NSString *> *terms, NSString *path, NSString *resolvedPath,
-						  NSString *rootPath, NSArray<NSString *> *catalogueTexts) {
+						  NSString *rootPath, DYImageSearchFields enabledFields,
+						  NSDictionary<NSString *, NSString *> *catalogueFields) {
 	if (terms.count == 0) return YES;
-	NSMutableArray<NSString *> *fields = [NSMutableArray arrayWithObject:path.lastPathComponent];
-	if (![path isEqualToString:resolvedPath]) [fields addObject:resolvedPath.lastPathComponent];
-	if (rootPath.length) {
+	NSMutableArray<NSString *> *fields = [NSMutableArray array];
+	if (enabledFields & DYImageSearchFieldImageName) {
+		[fields addObject:path.lastPathComponent];
+		if (![path isEqualToString:resolvedPath]) [fields addObject:resolvedPath.lastPathComponent];
+	}
+	if ((enabledFields & DYImageSearchFieldFolder) && rootPath.length) {
 		NSString *root = rootPath.stringByStandardizingPath;
 		NSString *prefix = [root hasSuffix:@"/"] ? root : [root stringByAppendingString:@"/"];
 		NSString *folder = path.stringByStandardizingPath.stringByDeletingLastPathComponent;
 		if ([folder hasPrefix:prefix]) [fields addObject:[folder substringFromIndex:prefix.length]];
 	}
-	if (catalogueTexts.count) [fields addObjectsFromArray:catalogueTexts];
+	if (catalogueFields.count) {
+		const struct { DYImageSearchFields flag; NSString *key; } redditFields[] = {
+			{DYImageSearchFieldRedditUser, @"redditUser"}, {DYImageSearchFieldSubreddit, @"subreddit"},
+			{DYImageSearchFieldRedditTitle, @"redditTitle"}, {DYImageSearchFieldRedditOther, @"redditOther"},
+		};
+		for (NSUInteger i = 0; i < sizeof(redditFields) / sizeof(*redditFields); i++) {
+			if (!(enabledFields & redditFields[i].flag)) continue;
+			NSString *text = catalogueFields[redditFields[i].key];
+			if (text.length) [fields addObject:text];
+		}
+	}
 	NSString *namesAndCatalogue = FoldSearchText([fields componentsJoinedByString:@"\n"]);
 	NSString *metadata = nil;
 	for (NSString *term in terms) {
 		if ([namesAndCatalogue containsString:term]) continue;
+		if (!(enabledFields & DYImageSearchFieldMetadata)) return NO;
 		if (!metadata) metadata = MetadataSearchText(resolvedPath);
 		if (![metadata containsString:term]) return NO;
 	}

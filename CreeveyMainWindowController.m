@@ -174,6 +174,7 @@ typedef struct {
 	dispatch_queue_t imageLoadQueue;
 	_Atomic NSUInteger imageLoadGeneration;
 	NSArray<NSString *> *searchTerms;
+	DYImageSearchFields searchFields;
 	BOOL needsDirectoryListing;
 	CreeveyController * __weak appDelegate;
 	DirBrowserDelegate * __weak dirBrowserDelegate;
@@ -209,6 +210,7 @@ typedef struct {
 		imageLoadQueue = dispatch_queue_create("net.blyt.phoenixslides.browser-files",
 			dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
 		needsDirectoryListing = YES;
+		searchFields = DYImageSearchFieldAll;
 		filesBeingOpened = [[NSMutableSet alloc] init];
 		sortOrder = 1; // by name
 		imageCacheQueueLock = [[NSConditionLock alloc] initWithCondition:0];
@@ -227,6 +229,7 @@ typedef struct {
 - (void)windowDidLoad {
 	[self.window setFrameUsingName:@"MainWindowLoc"];
 	self.searchField.sendsSearchStringImmediately = YES;
+	[self configureBrowserSearchMenu];
 	// otherwise it uses the frame in the nib
 	
 	NSUserDefaults *u = NSUserDefaults.standardUserDefaults;
@@ -524,7 +527,7 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 }
 
 - (void)watcherCataloguesChanged {
-	if (self.searchActive) [self reloadImagesEnumerating:NO];
+	if (self.searchActive && (searchFields & DYImageSearchFieldReddit)) [self reloadImagesEnumerating:NO];
 }
 
 - (void)addFile:(NSString *)s atIndex:(NSUInteger)idx {
@@ -724,6 +727,7 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 	if (![_fileWatcher.path isEqualToString:directory]) [_fileWatcher watchDirectory:directory];
 	NSArray *existingPaths = needsDirectoryListing ? nil : [filenames copy];
 	NSArray<NSString *> *terms = searchTerms;
+	DYImageSearchFields enabledFields = searchFields;
 	BOOL recurse = self.wantsSubfolders;
 	NSComparator comparator = self.comparator;
 	if (currCat == 1) currCat = 0;
@@ -756,15 +760,18 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 			for (NSString *path in paths) if ([category containsObject:path]) [members addObject:path];
 			candidates = members;
 		}
-		NSArray<NSString *> *matches = candidates;
-		if (terms.count && candidates.count) {
-			NSDictionary<NSString *, NSString *> *catalogues = DYRedditCatalogueSearchIndex(candidates, cancelled);
+		NSArray<NSString *> *matches = terms.count && !enabledFields ? @[] : candidates;
+		if (terms.count && matches.count) {
+			NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *catalogues = nil;
+			if (enabledFields & DYImageSearchFieldReddit)
+				catalogues = DYRedditCatalogueFieldSearchIndex(candidates, cancelled);
+			BOOL resolvesAliases = (enabledFields & (DYImageSearchFieldImageName | DYImageSearchFieldMetadata)) != 0;
 			NSMutableArray *found = [NSMutableArray array];
 			for (NSString *path in candidates) {
 				@autoreleasepool {
 					if (cancelled()) return;
-					NSString *text = catalogues[path];
-					if (DYImageSearchMatches(terms, path, ResolveAliasToPath(path), recurse ? directory : nil, text ? @[text] : nil))
+					NSString *resolvedPath = resolvesAliases ? ResolveAliasToPath(path) : path;
+					if (DYImageSearchMatches(terms, path, resolvedPath, recurse ? directory : nil, enabledFields, catalogues[path]))
 						[found addObject:path];
 				}
 			}
@@ -816,6 +823,37 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 
 - (void)applyBrowserSearch {
 	[self reloadImagesEnumerating:NO];
+}
+
+- (void)configureBrowserSearchMenu {
+	NSArray<NSString *> *titles = @[
+		NSLocalizedString(@"Reddit User Name", @"Field in the browser search options menu"),
+		NSLocalizedString(@"Subreddit", @"Field in the browser search options menu"),
+		NSLocalizedString(@"Reddit Post Title", @"Field in the browser search options menu"),
+		NSLocalizedString(@"Other Reddit Data", @"Field in the browser search options menu"),
+		NSLocalizedString(@"Folder", @"Field in the browser search options menu"),
+		NSLocalizedString(@"Image Name", @"Field in the browser search options menu"),
+		NSLocalizedString(@"Metadata", @"Field in the browser search options menu"),
+	];
+	const DYImageSearchFields fields[] = {
+		DYImageSearchFieldRedditUser, DYImageSearchFieldSubreddit, DYImageSearchFieldRedditTitle,
+		DYImageSearchFieldRedditOther, DYImageSearchFieldFolder, DYImageSearchFieldImageName, DYImageSearchFieldMetadata,
+	};
+	NSMenu *menu = [[NSMenu alloc] init];
+	for (NSUInteger i = 0; i < titles.count; i++) {
+		NSMenuItem *item = [menu addItemWithTitle:titles[i] action:@selector(toggleBrowserSearchField:) keyEquivalent:@""];
+		item.target = self;
+		item.tag = fields[i];
+		item.state = searchFields & fields[i] ? NSControlStateValueOn : NSControlStateValueOff;
+	}
+	self.searchField.searchMenuTemplate = menu;
+}
+
+- (void)toggleBrowserSearchField:(NSMenuItem *)sender {
+	searchFields ^= (DYImageSearchFields)sender.tag;
+	for (NSMenuItem *item in self.searchField.searchMenuTemplate.itemArray)
+		item.state = searchFields & (DYImageSearchFields)item.tag ? NSControlStateValueOn : NSControlStateValueOff;
+	if (searchTerms.count) [self reloadImagesEnumerating:NO];
 }
 
 - (IBAction)displayDir:(id)sender {

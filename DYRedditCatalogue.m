@@ -36,7 +36,7 @@ static JSValue *LoadCatalogueCodec(void) {
 	return codec.isObject ? codec : nil;
 }
 
-NSDictionary<NSString *, NSString *> *DYRedditCatalogueSearchIndex(NSArray<NSString *> *paths, BOOL (^shouldCancel)(void)) {
+NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *DYRedditCatalogueFieldSearchIndex(NSArray<NSString *> *paths, BOOL (^shouldCancel)(void)) {
 	NSMutableDictionary<NSString *, NSMutableArray<NSString *> *> *pathsByDirectory = [NSMutableDictionary dictionary];
 	for (NSString *path in paths) {
 		if (shouldCancel && shouldCancel()) return @{};
@@ -47,7 +47,7 @@ NSDictionary<NSString *, NSString *> *DYRedditCatalogueSearchIndex(NSArray<NSStr
 	}
 
 	JSValue *codec = nil;
-	NSMutableDictionary<NSString *, NSString *> *index = [NSMutableDictionary dictionary];
+	NSMutableDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *index = [NSMutableDictionary dictionary];
 	for (NSString *directory in pathsByDirectory) {
 		@autoreleasepool {
 			if (shouldCancel && shouldCancel()) return @{};
@@ -62,12 +62,18 @@ NSDictionary<NSString *, NSString *> *DYRedditCatalogueSearchIndex(NSArray<NSStr
 
 			NSArray<NSString *> *directoryPaths = pathsByDirectory[directory];
 			NSArray<NSString *> *names = [directoryPaths valueForKey:@"lastPathComponent"];
-			JSValue *matches = [codec invokeMethod:@"searchIndex" withArguments:@[catalogue, names]];
+			JSValue *matches = [codec invokeMethod:@"fieldSearchIndex" withArguments:@[catalogue, names]];
 			if (shouldCancel && shouldCancel()) return @{};
-			NSArray *terms = matches.isArray ? matches.toArray : nil;
-			if (terms.count != directoryPaths.count) continue;
-			[terms enumerateObjectsUsingBlock:^(id value, NSUInteger position, BOOL *stop) {
-				if ([value isKindOfClass:NSString.class] && [value length]) index[directoryPaths[position]] = value;
+			NSArray *rows = matches.isArray ? matches.toArray : nil;
+			if (rows.count != directoryPaths.count) continue;
+			[rows enumerateObjectsUsingBlock:^(id value, NSUInteger position, BOOL *stop) {
+				if (![value isKindOfClass:NSDictionary.class]) return;
+				NSDictionary<NSString *, NSString *> *fields = value;
+				for (NSString *text in fields.allValues) {
+					if (text.length == 0) continue;
+					index[directoryPaths[position]] = fields;
+					break;
+				}
 			}];
 		}
 	}

@@ -5,7 +5,8 @@ NS_ASSUME_NONNULL_BEGIN
 extern NSString * const DYRedditCatalogueFilename;
 
 // Reads each containing directory once. Call off the main thread.
-NSDictionary<NSString *, NSString *> *DYRedditCatalogueSearchIndex(NSArray<NSString *> *paths,
+// Matches map paths to redditUser, subreddit, redditTitle, and redditOther strings.
+NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *DYRedditCatalogueFieldSearchIndex(NSArray<NSString *> *paths,
 	BOOL (^ _Nullable shouldCancel)(void));
 
 // Looks up the saved basename in the catalogue beside path. Links use fixed Reddit HTTPS URLs.

@@ -105,9 +105,38 @@
     }
   }
 
+  function postSearchFields(catalogue, id, entry, groupFields) {
+    const redditOther = new Set([id]);
+    const fields = { redditOther };
+    if (groupFields) {
+      const { author, subreddit, title, ...remainingPost } = entry.post;
+      fields.redditUser = new Set();
+      fields.subreddit = new Set();
+      fields.redditTitle = new Set();
+      if (isObject(author)) {
+        const { name, url, ...remainingAuthor } = author;
+        collectText(name, fields.redditUser);
+        collectText(url, fields.redditUser);
+        collectText(remainingAuthor, redditOther);
+      } else {
+        collectText(author, redditOther);
+      }
+      collectText(catalogue.subreddit, fields.subreddit);
+      collectText(subreddit, fields.subreddit);
+      collectText(title, fields.redditTitle);
+      collectText(remainingPost, redditOther);
+    } else {
+      collectText(catalogue.subreddit, redditOther);
+    }
+    for (const [key, value] of Object.entries(entry)) {
+      if (key !== 'images' && !(groupFields && key === 'post')) collectText(value, redditOther);
+    }
+    return fields;
+  }
+
   // Both the inputs and the returned records are in the same order. Only the
   // saved media entry and its post contribute fields, even in a gallery.
-  function searchIndex(text, filenames) {
+  function searchMatches(text, filenames, groupFields) {
     const catalogue = parse(text);
     const matchesByName = new Map();
     const names = filenames.map(name => name.normalize());
@@ -116,20 +145,40 @@
       let postFields;
       for (const [name, image] of mediaEntries(entry)) {
         if (!requestedNames.has(name)) continue;
+        if (!postFields) postFields = postSearchFields(catalogue, id, entry, groupFields);
         let fields = matchesByName.get(name);
-        if (!fields) matchesByName.set(name, fields = new Set());
-        if (!postFields) {
-          postFields = new Set([id]);
-          collectText(catalogue.subreddit, postFields);
-          for (const [key, value] of Object.entries(entry)) {
-            if (key !== 'images') collectText(value, postFields);
-          }
+        if (!fields) matchesByName.set(name, fields = {});
+        for (const [key, values] of Object.entries(postFields)) {
+          const field = fields[key] || (fields[key] = new Set());
+          for (const value of values) field.add(value);
         }
-        for (const field of postFields) fields.add(field);
-        collectText(image, fields);
+        if (groupFields) {
+          for (const [key, value] of Object.entries(image)) {
+            if (key !== 'filename') collectText(value, fields.redditOther);
+          }
+        } else {
+          collectText(image, fields.redditOther);
+        }
       }
     }
-    return names.map(name => [...(matchesByName.get(name) || [])].join('\n'));
+    return names.map(name => matchesByName.get(name));
+  }
+
+  function fieldText(fields, key) {
+    return fields ? Array.from(fields[key]).join('\n') : '';
+  }
+
+  function searchIndex(text, filenames) {
+    return searchMatches(text, filenames, false).map(fields => fieldText(fields, 'redditOther'));
+  }
+
+  function fieldSearchIndex(text, filenames) {
+    return searchMatches(text, filenames, true).map(fields => ({
+      redditUser: fieldText(fields, 'redditUser'),
+      subreddit: fieldText(fields, 'subreddit'),
+      redditTitle: fieldText(fields, 'redditTitle'),
+      redditOther: fieldText(fields, 'redditOther')
+    }));
   }
 
   // Return destination identifiers, never URLs taken from the catalogue.
@@ -149,7 +198,7 @@
     return Array.from(postsByName, ([name, post]) => [name, ...post]);
   }
 
-  const codec = Object.freeze({ CATALOGUE_FILENAME, buildEntry, buildSnapshot, parse, searchIndex, mediaPostIndex });
+  const codec = Object.freeze({ CATALOGUE_FILENAME, buildEntry, buildSnapshot, parse, searchIndex, fieldSearchIndex, mediaPostIndex });
   if (typeof module !== 'undefined' && module.exports) module.exports = codec;
   else globalThis.RedditCatalogueCodec = codec;
 })();
