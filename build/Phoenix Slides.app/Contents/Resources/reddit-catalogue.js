@@ -8,6 +8,9 @@
   const filenameFormat = 'rd1';
   const maximumSize = 64 * 1024 * 1024;
   const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const isPostId = value => typeof value === 'string' && value.length > 0 && value.length <= 32 && !/[^a-z0-9]/i.test(value);
+  const validSubreddit = value => typeof value === 'string' && value.length > 0 && value.length <= 21 && !/[^a-z0-9_]/i.test(value)
+    ? value : null;
 
   function buildEntry(record, imageUrl) {
     const folder = record.folder;
@@ -54,14 +57,17 @@
   }
 
   // Callers check the file's byte count before decoding UTF-8.
-  function parse(text) {
+  function parseJson(text) {
     if (typeof text !== 'string' || text.length > maximumSize) return null;
-    let data;
     try {
-      data = JSON.parse(text.replace(/^\uFEFF/, ''));
+      return JSON.parse(text.replace(/^\uFEFF/, ''));
     } catch {
       return null;
     }
+  }
+
+  function parse(text) {
+    const data = parseJson(text);
     if (!isObject(data) || data.schemaVersion !== schemaVersion || data.kind !== kind ||
       (data.filenameFormat !== undefined && data.filenameFormat !== filenameFormat) || !isObject(data.posts)) return null;
     return data;
@@ -92,7 +98,7 @@
   function* cataloguePosts(catalogue) {
     if (!catalogue) return;
     for (const [id, entry] of Object.entries(catalogue.posts)) {
-      if (id.length > 0 && id.length <= 32 && !/[^a-z0-9]/i.test(id) && isObject(entry) && isObject(entry.post) &&
+      if (isPostId(id) && isObject(entry) && isObject(entry.post) &&
         typeof entry.post.id === 'string' && entry.post.id.toLowerCase() === id.toLowerCase() &&
         Array.isArray(entry.images)) yield [id, entry];
     }
@@ -182,23 +188,67 @@
   }
 
   // Return destination identifiers, never URLs taken from the catalogue.
-  function mediaPostIndex(text) {
+  function mediaPostCatalogue(text) {
     const catalogue = parse(text);
+    if (!catalogue) return null;
+    const catalogueSubreddit = validSubreddit(catalogue.subreddit);
     const postsByName = new Map();
+    const postSubreddits = new Map();
+    let hasPost = false;
+    let matchesFolder = catalogueSubreddit !== null;
     for (const [id, entry] of cataloguePosts(catalogue)) {
       const postId = id.toLowerCase();
-      const subreddit = [entry.post.subreddit, catalogue.subreddit]
-        .find(value => typeof value === 'string' && value.length > 0 && value.length <= 21 && !/[^a-z0-9_]/i.test(value)) || null;
+      const postSubreddit = validSubreddit(entry.post.subreddit);
+      const subreddit = postSubreddit || catalogueSubreddit;
+      hasPost = true;
+      if (postSubreddit) {
+        postSubreddits.set(postId, postSubreddit);
+        if (postSubreddit.toLowerCase() !== catalogueSubreddit?.toLowerCase()) matchesFolder = false;
+      }
       for (const [name, image] of mediaEntries(entry)) {
         if (image.state !== undefined && image.state !== 'complete') continue;
         const namedPost = /^rd1__post-([a-z0-9]+)__/i.exec(name)?.[1].toLowerCase();
         if (!postsByName.has(name) || namedPost === postId) postsByName.set(name, [postId, subreddit]);
       }
     }
-    return Array.from(postsByName, ([name, post]) => [name, ...post]);
+    return {
+      media: Array.from(postsByName, ([name, post]) => [name, ...post]),
+      postSubreddits: Object.fromEntries(postSubreddits),
+      subreddit: hasPost && matchesFolder ? catalogueSubreddit : null
+    };
   }
 
-  const codec = Object.freeze({ CATALOGUE_FILENAME, buildEntry, buildSnapshot, parse, searchIndex, fieldSearchIndex, mediaPostIndex });
+  function mediaPostIndex(text) {
+    return mediaPostCatalogue(text)?.media || [];
+  }
+
+  function mediaFilenamePostId(filename) {
+    if (typeof filename !== 'string' || /[\x00-\x1f\x7f/\\]/.test(filename)) return null;
+    // Chromium can append a collision counter or sanitize percent escapes to _HH.
+    const file = /^(.*?)(?: \([0-9]+\))?\.[a-z0-9]{1,10}$/i.exec(filename);
+    const fields = file && /^rd1__post-([a-z0-9]{1,32})__([0-9]+)__(?:src-(.+)|ref-(?:catalogue|manifest))$/i.exec(file[1]);
+    if (!fields || !Number.isSafeInteger(Number(fields[2])) || Number(fields[2]) < 1) return null;
+    if (fields[3]) {
+      try {
+        const source = decodeURIComponent(fields[3].replace(/_([a-f0-9]{2})/gi, '%$1'));
+        if (!/^(?:i\.redd\.it|preview\.redd\.it|external-preview\.redd\.it|i\.redditmedia\.com|v\.redd\.it)\/[^?#\\\x00-\x20\x7f]+$/i.test(source)) return null;
+      } catch {
+        return null;
+      }
+    }
+    return fields[1].toLowerCase();
+  }
+
+  function legacyManifestSubreddit(text, postId) {
+    const manifest = parseJson(text);
+    if (!isPostId(postId) || !isObject(manifest) || manifest.schemaVersion !== schemaVersion ||
+      manifest.filenameFormat !== filenameFormat || !Array.isArray(manifest.images) || !isObject(manifest.post) ||
+      !isPostId(manifest.post.id) || manifest.post.id.toLowerCase() !== postId.toLowerCase()) return null;
+    return validSubreddit(manifest.post.subreddit);
+  }
+
+  const codec = Object.freeze({ CATALOGUE_FILENAME, buildEntry, buildSnapshot, parse, searchIndex, fieldSearchIndex, mediaPostIndex,
+    mediaPostCatalogue, mediaFilenamePostId, legacyManifestSubreddit });
   if (typeof module !== 'undefined' && module.exports) module.exports = codec;
   else globalThis.RedditCatalogueCodec = codec;
 })();
