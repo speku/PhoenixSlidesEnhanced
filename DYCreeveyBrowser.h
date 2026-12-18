@@ -13,7 +13,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @protocol DYCreeveyBrowserDelegate <NSBrowserDelegate>
 - (void)browserWillSendAction:(NSBrowser *)sender;
-- (void)browser:(NSBrowser *)sender openFolderAtPath:(NSString *)browserPath;
+- (NSString *)browserpath2syspath:(NSString *)browserPath;
 @end
 
 // allows drag and drop

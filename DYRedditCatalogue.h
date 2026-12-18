@@ -12,4 +12,8 @@ NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *DYRedditCatalo
 // Looks up the saved basename and Raccoon filename metadata. Links use fixed Reddit HTTPS URLs.
 NSDictionary<NSString *, NSURL *> * _Nullable DYRedditCatalogueLinksForFile(NSString *path);
 
+NSURL * _Nullable DYSubredditForFolder(NSString *directory);
+
+NSURL * _Nullable DYSubredditForPage(NSURL * _Nullable page);
+
 NS_ASSUME_NONNULL_END

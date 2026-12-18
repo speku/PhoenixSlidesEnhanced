@@ -91,8 +91,6 @@
 - (void)wrappingMatrixSelectionDidChange:(NSIndexSet *)s;
 - (NSImage *)wrappingMatrixWantsImageForFile:(NSString *)filename atIndex:(NSUInteger)i;
 - (void)wrappingMatrixOpenVideoFile:(NSString *)filename;
-- (NSDictionary<NSString *, NSURL *> *)wrappingMatrixRedditLinksForFile:(NSString *)filename;
-- (NSDictionary<NSString *, NSURL *> *)wrappingMatrixMagpieLinksForFile:(NSString *)filename;
 - (unsigned short)exifOrientationForFile:(NSString *)s;
 @property (readonly) NSMenu *thumbnailContextMenu;
 @end

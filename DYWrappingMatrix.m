@@ -11,6 +11,7 @@
 #import "DYCarbonGoodies.h"
 #import "DYImageCache.h"
 #import "DYVideoPreview.h"
+#import "DYDownloadMenu.h"
 #import "NSMutableArray+DYMovable.h"
 #import "NSColor+TextColor.h"
 
@@ -1229,8 +1230,15 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 			case NSEventTypeLeftMouseUp:
 				if (theEvent.clickCount == 2
 					&& mouseDownCellNum < numCells
-					&& !shiftKeyDown && !cmdKeyDown)
-					[self sendAction:self.action to:self.target];
+					&& !shiftKeyDown && !cmdKeyDown) {
+					// The filename and padding are outside the scrubbable preview.
+					if ([self videoPathForIndex:mouseDownCellNum] && [delegate respondsToSelector:@selector(wrappingMatrixOpenVideoFile:)]) {
+						[self stopThumbnailPreviews];
+						[delegate wrappingMatrixOpenVideoFile:filenames[mouseDownCellNum]];
+					} else {
+						[self sendAction:self.action to:self.target];
+					}
+				}
 				keepOn = NO;
 				break;
             default:
@@ -1820,18 +1828,6 @@ static NSEventModifierFlags VideoScrubModifier(void) {
 	self.openWithAppURLs = nil;
 }
 
-- (void)openDownloadSourceLink:(NSMenuItem *)sender {
-	[NSWorkspace.sharedWorkspace openURL:sender.representedObject];
-}
-
-- (void)addDownloadSourceLink:(NSURL *)url title:(NSString *)title toMenu:(NSMenu *)menu {
-	if (!url) return;
-	NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:@selector(openDownloadSourceLink:) keyEquivalent:@""];
-	item.target = self;
-	item.representedObject = url;
-	[menu addItem:item];
-}
-
 static NSMenu *menuWithUnavailableSubmenu(NSMenu *menu) {
 	NSMenu *openWithMenu = [[NSMenu alloc] init];
 	NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:NSLocalizedString(@"None Available", @"") action:NULL keyEquivalent:@""];
@@ -1866,18 +1862,7 @@ static NSMenu *menuWithUnavailableSubmenu(NSMenu *menu) {
 
 	NSMenu *menu = [[appDelegate thumbnailContextMenu] copy];
 	if (cellNum < numCells && NSPointInRect(mouseLoc, self.bounds)) {
-		NSString *filename = filenames[cellNum];
-		NSDictionary<NSString *, NSURL *> *redditLinks = [delegate respondsToSelector:@selector(wrappingMatrixRedditLinksForFile:)]
-			? [delegate wrappingMatrixRedditLinksForFile:filename] : nil;
-		NSDictionary<NSString *, NSURL *> *magpieLinks = [delegate respondsToSelector:@selector(wrappingMatrixMagpieLinksForFile:)]
-			? [delegate wrappingMatrixMagpieLinksForFile:filename] : nil;
-		if (redditLinks.count || magpieLinks.count) {
-			if (!menu.itemArray.lastObject.separatorItem) [menu addItem:[NSMenuItem separatorItem]];
-			[self addDownloadSourceLink:redditLinks[@"post"] title:NSLocalizedString(@"Open Reddit Post", @"Thumbnail context menu") toMenu:menu];
-			[self addDownloadSourceLink:redditLinks[@"subreddit"] title:NSLocalizedString(@"Open Subreddit", @"Thumbnail context menu") toMenu:menu];
-			[self addDownloadSourceLink:magpieLinks[@"page"] title:NSLocalizedString(@"Open Magpie Source Page", @"Thumbnail context menu") toMenu:menu];
-			[self addDownloadSourceLink:magpieLinks[@"website"] title:NSLocalizedString(@"Open Magpie Source Website", @"Thumbnail context menu") toMenu:menu];
-		}
+		[DYDownloadMenu addItemsToMenu:menu forFile:filenames[cellNum] videoPath:[self videoPathForIndex:cellNum]];
 	}
 
 	NSURL *firstFile = [NSURL fileURLWithPath:filenames[selectedIndexes.firstIndex] isDirectory:NO];

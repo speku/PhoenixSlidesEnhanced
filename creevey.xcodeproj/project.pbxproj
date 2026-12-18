@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		D2BD43000000000000000016 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = D2BD43000000000000000006 /* libsqlite3.tbd */; };
+		D2BD43000000000000000015 /* video-receipts.json in Resources */ = {isa = PBXBuildFile; fileRef = D2BD43000000000000000005 /* video-receipts.json */; };
+		D2BD43000000000000000014 /* DYVideoReceipts.m in Sources */ = {isa = PBXBuildFile; fileRef = D2BD43000000000000000004 /* DYVideoReceipts.m */; };
+		D2BD43000000000000000012 /* DYDownloadMenu.m in Sources */ = {isa = PBXBuildFile; fileRef = D2BD43000000000000000002 /* DYDownloadMenu.m */; };
 		8D11072B0486CEB800E47090 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 089C165CFE840E0CC02AAC07 /* InfoPlist.strings */; };
 		8D11072D0486CEB800E47090 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 29B97316FDCFA39411CA2CEA /* main.m */; settings = {ATTRIBUTES = (); }; };
 		8D11072F0486CEB800E47090 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1058C7A1FEA54F0111CA2CBB /* Cocoa.framework */; };
@@ -114,6 +118,12 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		D2BD43000000000000000006 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
+		D2BD43000000000000000005 /* video-receipts.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = video-receipts.json; path = vendor/image-download-core/video-receipts.json; sourceTree = "<group>"; };
+		D2BD43000000000000000004 /* DYVideoReceipts.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = DYVideoReceipts.m; sourceTree = "<group>"; };
+		D2BD43000000000000000003 /* DYVideoReceipts.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DYVideoReceipts.h; sourceTree = "<group>"; };
+		D2BD43000000000000000002 /* DYDownloadMenu.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = DYDownloadMenu.m; sourceTree = "<group>"; };
+		D2BD43000000000000000001 /* DYDownloadMenu.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DYDownloadMenu.h; sourceTree = "<group>"; };
 		1058C7A1FEA54F0111CA2CBB /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = /System/Library/Frameworks/Cocoa.framework; sourceTree = "<absolute>"; };
 		F2391DE52AE908750093D339 /* VideoToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = VideoToolbox.framework; path = System/Library/Frameworks/VideoToolbox.framework; sourceTree = SDKROOT; };
 		29B97316FDCFA39411CA2CEA /* main.m */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
@@ -273,6 +283,7 @@
 				F2391DE62AE908750093D339 /* VideoToolbox.framework in Frameworks */,
 				D2BD4100000000000000000A /* JavaScriptCore.framework in Frameworks */,
 				D2BD42000000000000000005 /* libz.tbd in Frameworks */,
+				D2BD43000000000000000016 /* libsqlite3.tbd in Frameworks */,
 				F2EFCFC20963D99F0033F328 /* libjpeg.a in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -296,6 +307,11 @@
 				D2BD41000000000000000005 /* DYRedditCatalogue.h */,
 				D2BD42000000000000000001 /* DYMagpieLinks.h */,
 				D2BD42000000000000000002 /* DYMagpieLinks.m */,
+				D2BD43000000000000000005 /* video-receipts.json */,
+				D2BD43000000000000000004 /* DYVideoReceipts.m */,
+				D2BD43000000000000000003 /* DYVideoReceipts.h */,
+				D2BD43000000000000000002 /* DYDownloadMenu.m */,
+				D2BD43000000000000000001 /* DYDownloadMenu.h */,
 				F2AE88E707EB877D008F2193 /* DirBrowserDelegate.h */,
 				F2AE88E807EB877D008F2193 /* DirBrowserDelegate.m */,
 				F2AE890C07EB9BB7008F2193 /* CreeveyController.h */,
@@ -320,6 +336,7 @@
 				F2391DE52AE908750093D339 /* VideoToolbox.framework */,
 				D2BD41000000000000000009 /* JavaScriptCore.framework */,
 				D2BD42000000000000000003 /* libz.tbd */,
+				D2BD43000000000000000006 /* libsqlite3.tbd */,
 			);
 			name = "Linked Frameworks";
 			sourceTree = "<group>";
@@ -612,6 +629,7 @@
 				F28C1E1D0A86723000682516 /* general.gif in Resources */,
 				F202E2C319170DCD00EDDCEC /* CreeveyWindow.xib in Resources */,
 				D2BD41000000000000000008 /* reddit-catalogue.js in Resources */,
+				D2BD43000000000000000015 /* video-receipts.json in Resources */,
 				F202E2B719170B9800EDDCEC /* DYJpegtranPanel.xib in Resources */,
 				F2BE50162B05AB080024FD34 /* Localizable.xcstrings in Resources */,
 				F276A7461B4095F50045E67A /* ThumbnailContextMenu.xib in Resources */,
@@ -643,6 +661,8 @@
 				D2BD41000000000000000006 /* DYImageSearch.m in Sources */,
 				D2BD41000000000000000007 /* DYRedditCatalogue.m in Sources */,
 				D2BD42000000000000000004 /* DYMagpieLinks.m in Sources */,
+				D2BD43000000000000000014 /* DYVideoReceipts.m in Sources */,
+				D2BD43000000000000000012 /* DYDownloadMenu.m in Sources */,
 				F28CA6B2085DF4590045386B /* NSIndexSetSymDiffExtension.m in Sources */,
 				F2FE4FCA08842F5500550533 /* DYJpegtran.m in Sources */,
 				F23F405B2B81979E0048E5A4 /* NSColor+TextColor.m in Sources */,
@@ -795,12 +815,12 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "Phoenix Slides.entitlements";
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 55;
+				CURRENT_PROJECT_VERSION = 56;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/libjpeg";
-				MARKETING_VERSION = 1.22.0;
+				MARKETING_VERSION = 1.23.0;
 				PRODUCT_BUNDLE_IDENTIFIER = net.blyt.phoenixslides;
 				PRODUCT_NAME = "Phoenix Slides";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -819,13 +839,13 @@
 				CLANG_ENABLE_OBJC_ARC = YES;
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "Phoenix Slides.entitlements";
-				CURRENT_PROJECT_VERSION = 55;
+				CURRENT_PROJECT_VERSION = 56;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/libjpeg";
-				MARKETING_VERSION = 1.22.0;
+				MARKETING_VERSION = 1.23.0;
 				PRODUCT_BUNDLE_IDENTIFIER = net.blyt.phoenixslides;
 				PRODUCT_NAME = "Phoenix Slides";
 				SWIFT_EMIT_LOC_STRINGS = YES;

@@ -371,8 +371,4 @@ static BOOL IsVolume(NSString *path) {
 	self.currFileRef = [NSURL fileURLWithPath:filePath].fileReferenceURL;
 }
 
-- (void)browser:(NSBrowser *)sender openFolderAtPath:(NSString *)browserPath {
-	NSString *path = [self browserpath2syspath:browserPath];
-	[NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:path isDirectory:YES]];
-}
 @end

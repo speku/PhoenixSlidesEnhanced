@@ -15,7 +15,6 @@
 #import "DYCreeveyBrowser.h"
 #import "DYImageCache.h"
 #import "DYImageSearch.h"
-#import "DYMagpieLinks.h"
 #import "DYRedditCatalogue.h"
 #import "DYWrappingMatrix.h"
 #import <sys/stat.h>
@@ -1051,8 +1050,7 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 
 #pragma mark wrapping matrix methods
 - (void)wrappingMatrixOpenVideoFile:(NSString *)filename {
-	NSString *path = ResolveAliasToPath(filename);
-	[NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:path isDirectory:NO]];
+	[appDelegate slideshowFromAppOpen:@[filename]];
 }
 
 - (void)wrappingMatrixSelectionDidChange:(NSIndexSet *)selectedIndexes {
@@ -1138,14 +1136,6 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 	[imageCacheQueue insertObject:[[DYMatrixFileInfo alloc] initWithPath:filename index:i] atIndex:0];
 	[imageCacheQueueLock unlockWithCondition:1];
 	return nil;
-}
-
-- (NSDictionary<NSString *, NSURL *> *)wrappingMatrixRedditLinksForFile:(NSString *)filename {
-	return DYRedditCatalogueLinksForFile(filename);
-}
-
-- (NSDictionary<NSString *, NSURL *> *)wrappingMatrixMagpieLinksForFile:(NSString *)filename {
-	return DYMagpieLinksForFile(filename);
 }
 
 // this thread runs forever, waiting for objects to be added to its queue

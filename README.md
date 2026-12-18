@@ -19,6 +19,26 @@ but it's modern!
 
 Enjoy!
 
+## Browsing media
+
+Double-click a video to play it in Phoenix Slides. If videos are excluded
+from slideshows, this plays only the clicked file. To use the system player,
+right-click a video and choose **Open in Default Video Player**.
+
+Right-click a download or a folder in the upper browser to see available
+source links. Phoenix Slides recognizes Raccoon catalogues, explicit
+subreddit folders such as `r_pics`, Magpie filenames and website folders.
+For Video Downloader it reads the local helper receipts in Application Support.
+**Open Video Page** opens the individual video when the downloader identified
+a separate page. **Open Video Source Page** returns to the page where the
+download started. Missing or ambiguous receipts can leave these links
+unavailable. The app opens a URL only when you choose its menu item.
+
+Type part of a name in Search. For example, `sun` matches `WinterSunset.jpg`.
+Spaces match intervening text in order, and regular expressions are supported.
+Use the magnifier to choose fields and **Subfolders** to include nested files.
+The Folder field includes the selected directory and folders below it.
+
 ## Localization
 
 If anyone wants to help translate to any currently supported or new languages,

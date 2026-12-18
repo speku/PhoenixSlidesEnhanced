@@ -19,6 +19,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check browser search and download links
+        run: python3 -B tests/check_browser.py
+
       - name: Restore FFmpeg helpers
         id: ffmpeg-cache
         uses: actions/cache@v5

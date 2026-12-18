@@ -286,8 +286,14 @@ NSMutableAttributedString* Fileinfo2EXIFString(NSString *origPath, DYImageCache 
 	if (files) {
 		if ((wantsUpdates = files.count <= 1)) {
 			startFile = files.firstObject;
-			if (!includesVideos && startFile && FileIsPreviewableVideo(ResolveAliasToPath(startFile))) return;
-			files = frontWindow.displayedFilenames;
+			if (!includesVideos && startFile && FileIsPreviewableVideo(ResolveAliasToPath(startFile))) {
+				// Explicit playback still works when videos are excluded from normal rotation.
+				// Keep just this file and do not subscribe to directory updates.
+				includesVideos = YES;
+				wantsUpdates = NO;
+			} else {
+				files = frontWindow.displayedFilenames;
+			}
 		}
 	} else {
 		NSIndexSet *s = frontWindow.selectedIndexes;

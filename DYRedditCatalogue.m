@@ -154,3 +154,51 @@ NSDictionary<NSString *, NSURL *> *DYRedditCatalogueLinksForFile(NSString *path)
 	NSURL *subredditURL = [NSURL URLWithString:[NSString stringWithFormat:@"https://www.reddit.com/r/%@/", subreddit]];
 	return @{@"post": postURL, @"subreddit": subredditURL};
 }
+
+static BOOL HasLegacyDownloads(NSString *directory) {
+	// Limit directory work while showing a menu. The catalogue is authoritative when present.
+	NSDirectoryEnumerator *files = [NSFileManager.defaultManager enumeratorAtURL:[NSURL fileURLWithPath:directory isDirectory:YES]
+		includingPropertiesForKeys:@[] options:NSDirectoryEnumerationSkipsSubdirectoryDescendants errorHandler:nil];
+	JSValue *codec = nil;
+	NSUInteger inspected = 0;
+	for (NSURL *file in files) {
+		if (++inspected > 64) break;
+		if (![file.lastPathComponent hasPrefix:@"rd1__post-"]) continue;
+		if (!codec) codec = LoadCatalogueCodec();
+		JSValue *postID = [codec invokeMethod:@"mediaFilenamePostId" withArguments:@[file.lastPathComponent]];
+		if (postID.isString) return YES;
+	}
+	return NO;
+}
+
+static NSURL *SubredditURL(NSString *name) {
+	if (!name.length || [name rangeOfString:@"^[A-Za-z0-9_]{1,21}\\z" options:NSRegularExpressionSearch].location == NSNotFound) return nil;
+	return [NSURL URLWithString:[NSString stringWithFormat:@"https://www.reddit.com/r/%@/", name]];
+}
+
+NSURL *DYSubredditForFolder(NSString *directory) {
+	NSDictionary *destinations = DirectoryDestinations(directory);
+	id declared = destinations[@"subreddit"];
+	if ([declared isKindOfClass:NSString.class]) return SubredditURL(declared);
+
+	NSString *name = directory.lastPathComponent;
+	NSString *pattern = @"^(?:(?:www\\.)?reddit\\.com[-_])?r[-_: ]";
+	NSRange prefix = [name rangeOfString:pattern options:NSRegularExpressionSearch | NSCaseInsensitiveSearch];
+	if (prefix.location == 0) return SubredditURL([name substringFromIndex:prefix.length]);
+
+	// An ordinary folder name like "Pictures" is insufficient on its own.
+	NSString *parent = directory.stringByDeletingLastPathComponent;
+	NSURL *candidate = SubredditURL(name);
+	if (!candidate || destinations) return nil;
+	if ([parent.lastPathComponent.lowercaseString isEqualToString:@"r"]) return candidate;
+	if ([parent isEqualToString:[NSHomeDirectory() stringByAppendingPathComponent:@"Downloads"]] && HasLegacyDownloads(directory)) return candidate;
+	return nil;
+}
+
+NSURL *DYSubredditForPage(NSURL *page) {
+	NSString *host = page.host.lowercaseString;
+	if (![host isEqualToString:@"reddit.com"] && ![host hasSuffix:@".reddit.com"]) return nil;
+	NSArray<NSString *> *parts = page.pathComponents;
+	if (parts.count < 3 || ![parts[1].lowercaseString isEqualToString:@"r"]) return nil;
+	return SubredditURL(parts[2]);
+}

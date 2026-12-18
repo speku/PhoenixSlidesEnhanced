@@ -40,7 +40,7 @@ static NSString *InflatedMagpieAddress(NSString *token) {
 	return [[NSString alloc] initWithData:unpacked encoding:NSUTF8StringEncoding];
 }
 
-static NSURLComponents *MagpiePageComponents(NSString *scheme, NSString *address) {
+static NSURLComponents *SourcePageComponents(NSString *scheme, NSString *address) {
 	if (!address.length || [address rangeOfCharacterFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].location != NSNotFound ||
 		[address rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location != NSNotFound) return nil;
 
@@ -91,7 +91,17 @@ NSDictionary<NSString *, NSURL *> *DYMagpieLinksForFile(NSString *path) {
 	} else if (ContainsOnlyCharacters(token, @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-")) {
 		address = [[token stringByReplacingOccurrencesOfString:@"_" withString:@"%"] stringByRemovingPercentEncoding];
 	}
-	NSURLComponents *page = MagpiePageComponents(scheme, address);
+	if (!address) return nil;
+	return DYSourceLinksForURLString([NSString stringWithFormat:@"%@://%@", scheme, address]);
+}
+
+NSDictionary<NSString *, NSURL *> *DYSourceLinksForURLString(NSString *string) {
+	if (!string.length) return nil;
+	NSRange separator = [string rangeOfString:@"://"];
+	if (separator.location == NSNotFound) return nil;
+	NSString *scheme = [string substringToIndex:separator.location].lowercaseString;
+	if (![scheme isEqualToString:@"https"] && ![scheme isEqualToString:@"http"]) return nil;
+	NSURLComponents *page = SourcePageComponents(scheme, [string substringFromIndex:NSMaxRange(separator)]);
 	NSURL *pageURL = page.URL;
 	if (!pageURL) return nil;
 
@@ -105,4 +115,22 @@ NSDictionary<NSString *, NSURL *> *DYMagpieLinksForFile(NSString *path) {
 	NSURL *websiteURL = origin.URL;
 	if (!websiteURL) return @{@"page": pageURL};
 	return @{@"page": pageURL, @"website": websiteURL};
+}
+
+NSURL *DYWebsiteForFolder(NSString *path) {
+	// Magpie's site folders contain a hostname, with unsafe characters escaped as _HH.
+	NSString *name = path.lastPathComponent;
+	if (!ContainsOnlyCharacters(name, @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-_")) return nil;
+	NSString *host = [[name stringByReplacingOccurrencesOfString:@"_" withString:@"%"] stringByRemovingPercentEncoding];
+	if (!host.length || host.length > 253) return nil;
+	struct in_addr ipv4;
+	struct in6_addr ipv6;
+	BOOL address = inet_pton(AF_INET, host.UTF8String, &ipv4) == 1 ||
+		([host hasPrefix:@"["] && [host hasSuffix:@"]"] &&
+		 inet_pton(AF_INET6, [host substringWithRange:NSMakeRange(1, host.length - 2)].UTF8String, &ipv6) == 1);
+	if (!address) {
+		NSString *domain = @"^([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+(?:[a-zA-Z]{2,63}|xn--[a-zA-Z0-9-]{1,59})$";
+		if ([host rangeOfString:domain options:NSRegularExpressionSearch].location == NSNotFound) return nil;
+	}
+	return DYSourceLinksForURLString([NSString stringWithFormat:@"https://%@/", host])[@"page"];
 }

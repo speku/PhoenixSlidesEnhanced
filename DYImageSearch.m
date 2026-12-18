@@ -3,15 +3,10 @@
 
 @import ImageIO;
 
-static NSString *FoldSearchText(NSString *text) {
-	return [text stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch | NSWidthInsensitiveSearch locale:nil];
-}
-
 static NSArray<NSString *> *LiteralSearchTerms(NSString *query) {
 	NSMutableArray<NSString *> *terms = [NSMutableArray array];
 	for (NSString *term in [query componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]) {
-		NSString *folded = FoldSearchText(term);
-		if (folded.length) [terms addObject:folded];
+		if (term.length) [terms addObject:term];
 	}
 	return [terms copy];
 }
@@ -62,7 +57,10 @@ static void AppendMetadataValues(id value, NSMutableString *text) {
 		NSArray *keys = [[value allKeys] sortedArrayUsingComparator:^NSComparisonResult(id a, id b) {
 			return [[a description] compare:[b description]];
 		}];
-		for (id key in keys) AppendMetadataValues(value[key], text);
+		for (id key in keys) {
+			AppendMetadataValues(key, text);
+			AppendMetadataValues(value[key], text);
+		}
 	} else if ([value isKindOfClass:NSArray.class]) {
 		for (id member in value) AppendMetadataValues(member, text);
 	}
@@ -87,6 +85,8 @@ static NSString *MetadataSearchText(NSString *path) {
 
 	NSMutableString *text = [NSMutableString string];
 	NSURL *url = [NSURL fileURLWithPath:path isDirectory:NO];
+	NSArray *tags;
+	if ([url getResourceValue:&tags forKey:NSURLTagNamesKey error:NULL]) AppendMetadataValues(tags, text);
 	CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
 	if (source) {
 		size_t index = CGImageSourceGetPrimaryImageIndex(source);
@@ -94,7 +94,8 @@ static NSString *MetadataSearchText(NSString *path) {
 		CGImageMetadataRef metadata = CGImageSourceCopyMetadataAtIndex(source, index, NULL);
 		if (metadata) {
 			NSDictionary *options = @{(__bridge NSString *)kCGImageMetadataEnumerateRecursively: @YES};
-			CGImageMetadataEnumerateTagsUsingBlock(metadata, NULL, (__bridge CFDictionaryRef)options, ^bool(__unused CFStringRef tagPath, CGImageMetadataTagRef tag) {
+			CGImageMetadataEnumerateTagsUsingBlock(metadata, NULL, (__bridge CFDictionaryRef)options, ^bool(CFStringRef tagPath, CGImageMetadataTagRef tag) {
+				AppendMetadataValues((__bridge NSString *)tagPath, text);
 				AppendMetadataValues(CFBridgingRelease(CGImageMetadataTagCopyValue(tag)), text);
 				return true;
 			});
@@ -130,10 +131,13 @@ static NSString *MetadataSearchText(NSString *path) {
 - (BOOL)matchesText:(NSString *)text cancelled:(BOOL (^)(void))cancelled {
 	if (!text.length || (cancelled && cancelled())) return NO;
 	if (_literalTerms) {
+		// Finder-style substring matching anywhere in any enabled field.
+		if (_literalTerms.count == 1) return [text localizedStandardContainsString:_literalTerms.firstObject];
+		NSStringCompareOptions options = NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch | NSWidthInsensitiveSearch;
 		// The earliest match leaves the most text for the remaining terms, avoiding wildcard backtracking.
 		NSUInteger start = 0;
 		for (NSString *term in _literalTerms) {
-			NSRange match = [text rangeOfString:term options:0 range:NSMakeRange(start, text.length - start)];
+			NSRange match = [text rangeOfString:term options:options range:NSMakeRange(start, text.length - start) locale:NSLocale.currentLocale];
 			if (match.location == NSNotFound) return NO;
 			start = NSMaxRange(match);
 		}
@@ -159,10 +163,12 @@ static NSString *MetadataSearchText(NSString *path) {
 		[fields addObject:path.lastPathComponent];
 		if (![path isEqualToString:resolvedPath]) [fields addObject:resolvedPath.lastPathComponent];
 	}
-	if ((enabledFields & DYImageSearchFieldFolder) && rootPath.length) {
-		NSString *root = rootPath.stringByStandardizingPath;
-		NSString *prefix = [root hasSuffix:@"/"] ? root : [root stringByAppendingString:@"/"];
+	if (enabledFields & DYImageSearchFieldFolder) {
+		// Include the current folder and any intermediate subfolders, never ancestors above it.
 		NSString *folder = path.stringByStandardizingPath.stringByDeletingLastPathComponent;
+		NSString *root = rootPath.length ? rootPath.stringByStandardizingPath : folder;
+		NSString *prefix = [root hasSuffix:@"/"] ? root : [root stringByAppendingString:@"/"];
+		if (root.length > 1) [fields addObject:root.lastPathComponent];
 		if ([folder hasPrefix:prefix]) [fields addObject:[folder substringFromIndex:prefix.length]];
 	}
 	if (catalogueFields.count) {
@@ -177,14 +183,10 @@ static NSString *MetadataSearchText(NSString *path) {
 		}
 	}
 	NSString *text = [fields componentsJoinedByString:@"\n"];
-	if (_literalTerms) {
-		text = FoldSearchText(text);
-		if ([self matchesText:text cancelled:cancelled]) return YES;
-	}
+	if (_literalTerms && [self matchesText:text cancelled:cancelled]) return YES;
 	if ((enabledFields & DYImageSearchFieldMetadata) && (!cancelled || !cancelled())) {
 		NSString *metadata = MetadataSearchText(resolvedPath);
 		if (metadata.length) {
-			if (_literalTerms) metadata = FoldSearchText(metadata);
 			text = text.length ? [NSString stringWithFormat:@"%@\n%@", text, metadata] : metadata;
 			return [self matchesText:text cancelled:cancelled];
 		}
