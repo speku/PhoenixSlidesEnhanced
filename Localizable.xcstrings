@@ -1600,6 +1600,41 @@
         }
       }
     },
+    "Magpie Source URL" : {
+      "comment" : "Field in the browser search options menu",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Magpie-Quell-URL"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "URL de origen de Magpie"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "URL source de Magpie"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "URL di origine di Magpie"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Magpie 來源網址"
+          }
+        }
+      }
+    },
     "Matroska video" : {
       "comment" : "File Types preferences",
       "localizations" : {
@@ -2473,6 +2508,41 @@
         }
       }
     },
+    "Original Video Title" : {
+      "comment" : "Field in the browser search options menu",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Originaltitel des Videos"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Título original del vídeo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Titre original de la vidéo"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Titolo originale del video"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "影片原始標題"
+          }
+        }
+      }
+    },
     "Other Properties:\n" : {
       "localizations" : {
         "de" : {
@@ -3293,6 +3363,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不支援的屬性：\n"
+          }
+        }
+      }
+    },
+    "Video Source URL" : {
+      "comment" : "Field in the browser search options menu",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quell-URL des Videos"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "URL de origen del vídeo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "URL source de la vidéo"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "URL di origine del video"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "影片來源網址"
           }
         }
       }

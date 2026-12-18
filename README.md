@@ -39,6 +39,14 @@ Spaces match intervening text in order, and regular expressions are supported.
 Use the magnifier to choose fields and **Subfolders** to include nested files.
 The Folder field includes the selected directory and folders below it.
 
+Three download fields are enabled by default. **Original Video Title** searches
+the title saved by Video Downloader. **Video Source URL** searches the page
+where the download started and the individual video page when available.
+Both use matching local receipts. **Magpie Source URL** searches the page
+encoded in the image filename, including compressed addresses. You can paste
+a complete URL or search for words in its decoded path or query. These lookups
+stay on your Mac.
+
 ## Localization
 
 If anyone wants to help translate to any currently supported or new languages,

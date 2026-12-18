@@ -16,6 +16,7 @@
 #import "DYImageCache.h"
 #import "DYImageSearch.h"
 #import "DYRedditCatalogue.h"
+#import "DYVideoReceipts.h"
 #import "DYWrappingMatrix.h"
 #import <sys/stat.h>
 #include <sys/attr.h>
@@ -776,14 +777,27 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 			NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *catalogues = nil;
 			if (enabledFields & DYImageSearchFieldReddit)
 				catalogues = DYRedditCatalogueFieldSearchIndex(candidates, cancelled);
-			BOOL resolvesAliases = (enabledFields & (DYImageSearchFieldImageName | DYImageSearchFieldMetadata)) != 0;
+			NSMutableDictionary<NSString *, NSString *> *aliases = [NSMutableDictionary dictionary];
+			NSMutableArray<NSString *> *videos = [NSMutableArray array];
+			if (enabledFields & (DYImageSearchFieldImageName | DYImageSearchFieldMetadata | DYImageSearchFieldVideo | DYImageSearchFieldMagpieURL)) {
+				for (NSString *path in candidates) {
+					@autoreleasepool {
+						if (cancelled()) return;
+						NSString *resolved = ResolveAliasToPath(path);
+						if (![resolved isEqualToString:path]) aliases[path] = resolved;
+						if ((enabledFields & DYImageSearchFieldVideo) && FileIsPreviewableVideo(resolved)) [videos addObject:resolved];
+					}
+				}
+			}
+			NSDictionary<NSString *, DYVideoReceipt *> *receipts = videos.count ? DYVideoReceiptSearchIndex(videos, nil, cancelled) : nil;
 			NSMutableArray *found = [NSMutableArray array];
 			for (NSString *path in candidates) {
 				@autoreleasepool {
 					if (cancelled()) return;
-					NSString *resolvedPath = resolvesAliases ? ResolveAliasToPath(path) : path;
+					NSString *resolvedPath = aliases[path] ?: path;
 					if ([query matchesPath:path resolvedPath:resolvedPath rootPath:recurse ? directory : nil
-							 enabledFields:enabledFields catalogueFields:catalogues[path] cancelled:cancelled])
+							 enabledFields:enabledFields catalogueFields:catalogues[path]
+							 videoReceipt:receipts[resolvedPath] cancelled:cancelled])
 						[found addObject:path];
 				}
 			}
@@ -851,25 +865,24 @@ NSComparator ComparatorForSortOrder(short sortOrder) {
 }
 
 - (void)configureBrowserSearchMenu {
-	NSArray<NSString *> *titles = @[
-		NSLocalizedString(@"Reddit User Name", @"Field in the browser search options menu"),
-		NSLocalizedString(@"Subreddit", @"Field in the browser search options menu"),
-		NSLocalizedString(@"Reddit Post Title", @"Field in the browser search options menu"),
-		NSLocalizedString(@"Other Reddit Data", @"Field in the browser search options menu"),
-		NSLocalizedString(@"Folder", @"Field in the browser search options menu"),
-		NSLocalizedString(@"Image Name", @"Field in the browser search options menu"),
-		NSLocalizedString(@"Metadata", @"Field in the browser search options menu"),
-	];
-	const DYImageSearchFields fields[] = {
-		DYImageSearchFieldRedditUser, DYImageSearchFieldSubreddit, DYImageSearchFieldRedditTitle,
-		DYImageSearchFieldRedditOther, DYImageSearchFieldFolder, DYImageSearchFieldImageName, DYImageSearchFieldMetadata,
+	const struct { DYImageSearchFields flag; NSString *title; } options[] = {
+		{DYImageSearchFieldRedditUser, NSLocalizedString(@"Reddit User Name", @"Field in the browser search options menu")},
+		{DYImageSearchFieldSubreddit, NSLocalizedString(@"Subreddit", @"Field in the browser search options menu")},
+		{DYImageSearchFieldRedditTitle, NSLocalizedString(@"Reddit Post Title", @"Field in the browser search options menu")},
+		{DYImageSearchFieldRedditOther, NSLocalizedString(@"Other Reddit Data", @"Field in the browser search options menu")},
+		{DYImageSearchFieldVideoTitle, NSLocalizedString(@"Original Video Title", @"Field in the browser search options menu")},
+		{DYImageSearchFieldVideoURL, NSLocalizedString(@"Video Source URL", @"Field in the browser search options menu")},
+		{DYImageSearchFieldMagpieURL, NSLocalizedString(@"Magpie Source URL", @"Field in the browser search options menu")},
+		{DYImageSearchFieldFolder, NSLocalizedString(@"Folder", @"Field in the browser search options menu")},
+		{DYImageSearchFieldImageName, NSLocalizedString(@"Image Name", @"Field in the browser search options menu")},
+		{DYImageSearchFieldMetadata, NSLocalizedString(@"Metadata", @"Field in the browser search options menu")},
 	};
 	NSMenu *menu = [[NSMenu alloc] init];
-	for (NSUInteger i = 0; i < titles.count; i++) {
-		NSMenuItem *item = [menu addItemWithTitle:titles[i] action:@selector(toggleBrowserSearchField:) keyEquivalent:@""];
+	for (NSUInteger i = 0; i < sizeof(options) / sizeof(*options); i++) {
+		NSMenuItem *item = [menu addItemWithTitle:options[i].title action:@selector(toggleBrowserSearchField:) keyEquivalent:@""];
 		item.target = self;
-		item.tag = fields[i];
-		item.state = searchFields & fields[i] ? NSControlStateValueOn : NSControlStateValueOff;
+		item.tag = options[i].flag;
+		item.state = searchFields & options[i].flag ? NSControlStateValueOn : NSControlStateValueOff;
 	}
 	self.searchField.searchMenuTemplate = menu;
 }

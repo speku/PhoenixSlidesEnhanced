@@ -1,4 +1,6 @@
 #import "DYImageSearch.h"
+#import "DYMagpieLinks.h"
+#import "DYVideoReceipts.h"
 #include <sys/stat.h>
 
 @import ImageIO;
@@ -109,8 +111,18 @@ static NSString *MetadataSearchText(NSString *path) {
 	return result;
 }
 
+// Match either a pasted URL or the readable words in its escaped path and query.
+static void AppendSourceURL(NSMutableArray<NSString *> *fields, NSURL *url) {
+	NSString *address = url.absoluteString;
+	if (!address.length) return;
+	[fields addObject:address];
+	NSString *decoded = address.stringByRemovingPercentEncoding;
+	if (decoded.length && ![address isEqualToString:decoded]) [fields addObject:decoded];
+}
+
 @implementation DYImageSearchQuery {
 	NSRegularExpression *_expression;
+	NSString *_literalQuery;
 	NSArray<NSString *> *_literalTerms;
 }
 
@@ -118,10 +130,14 @@ static NSString *MetadataSearchText(NSString *path) {
 	if (!(self = [super init])) return nil;
 	if (error) *error = nil;
 	NSCharacterSet *metacharacters = [NSCharacterSet characterSetWithCharactersInString:@"\\.^$|?*+()[]{}"];
-	if ([query rangeOfCharacterFromSet:metacharacters].location == NSNotFound) {
+	// A pasted URL often contains regex operators, especially "?", "." and "+".
+	NSString *urlPattern = @"(?:^|\\s)(?:https?://|(?:[a-z0-9-]+\\.)+[a-z]{2,}(?:[/?#]|\\s|$)|[^\\s?]*\\?[^\\s=]+=)";
+	if ([query rangeOfCharacterFromSet:metacharacters].location == NSNotFound ||
+		[query rangeOfString:urlPattern options:NSRegularExpressionSearch | NSCaseInsensitiveSearch].location != NSNotFound) {
 		_literalTerms = LiteralSearchTerms(query);
 		return _literalTerms.count ? self : nil;
 	}
+	_literalQuery = [query stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 	NSRegularExpressionOptions options = NSRegularExpressionCaseInsensitive | NSRegularExpressionDotMatchesLineSeparators |
 		NSRegularExpressionAnchorsMatchLines;
 	_expression = [[NSRegularExpression alloc] initWithPattern:RegexSearchPattern(query) options:options error:error];
@@ -157,7 +173,8 @@ static NSString *MetadataSearchText(NSString *path) {
 
 - (BOOL)matchesPath:(NSString *)path resolvedPath:(NSString *)resolvedPath
 		   rootPath:(NSString *)rootPath enabledFields:(DYImageSearchFields)enabledFields
-	   catalogueFields:(NSDictionary<NSString *, NSString *> *)catalogueFields cancelled:(BOOL (^)(void))cancelled {
+	   catalogueFields:(NSDictionary<NSString *, NSString *> *)catalogueFields
+	   videoReceipt:(DYVideoReceipt *)videoReceipt cancelled:(BOOL (^)(void))cancelled {
 	NSMutableArray<NSString *> *fields = [NSMutableArray array];
 	if (enabledFields & DYImageSearchFieldImageName) {
 		[fields addObject:path.lastPathComponent];
@@ -181,6 +198,20 @@ static NSString *MetadataSearchText(NSString *path) {
 			NSString *text = catalogueFields[redditFields[i].key];
 			if (text.length) [fields addObject:text];
 		}
+	}
+	if ((enabledFields & DYImageSearchFieldVideoTitle) && videoReceipt.title.length) {
+		// Pasted titles can include parentheses or brackets that also form a valid regular expression.
+		if (_literalQuery && [videoReceipt.title localizedStandardContainsString:_literalQuery]) return !cancelled || !cancelled();
+		[fields addObject:videoReceipt.title];
+	}
+	if (enabledFields & DYImageSearchFieldVideoURL) {
+		AppendSourceURL(fields, videoReceipt.pageURL);
+		if (![videoReceipt.videoURL isEqual:videoReceipt.pageURL]) AppendSourceURL(fields, videoReceipt.videoURL);
+	}
+	if (enabledFields & DYImageSearchFieldMagpieURL) {
+		NSURL *source = DYMagpieLinksForFile(path)[@"page"];
+		if (!source && ![path isEqualToString:resolvedPath]) source = DYMagpieLinksForFile(resolvedPath)[@"page"];
+		AppendSourceURL(fields, source);
 	}
 	NSString *text = [fields componentsJoinedByString:@"\n"];
 	if (_literalTerms && [self matchesText:text cancelled:cancelled]) return YES;

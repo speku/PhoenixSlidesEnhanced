@@ -1,10 +1,12 @@
 """Run macOS browser regression tests without opening URLs or using personal download history."""
+import base64
 import json
 from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
 import tempfile
+import zlib
 
 root = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as work:
@@ -19,6 +21,10 @@ with tempfile.TemporaryDirectory() as work:
                      posts={'ab': dict(post=dict(id='ab', subreddit='TestSub'), images=[])})
     (tmp / 'catalogue/reddit-catalogue.json').write_text(json.dumps(catalogue))
 
+    compressor = zlib.compressobj(wbits=-15)
+    address = b'photos.example.net/travel%20diary?tag=a+b#last'
+    packed = compressor.compress(address) + compressor.flush()
+    (tmp / 'compressed.txt').write_text('sz~' + base64.urlsafe_b64encode(packed).decode().rstrip('=') + '~photo.jpg')
     library = json.loads((tmp / 'video-receipts.json').read_text())
     folder = tmp / 'example.org-results--0123456789ab'
     folder.mkdir()
@@ -37,8 +43,13 @@ with tempfile.TemporaryDirectory() as work:
     ]):
         path.touch()
         record = dict(path=str(path), pageUrl=page, size=1 if path.name == 'changed.mkv' else 0,
-                      extractor='Example', url='https://example.org/watch?id=123')
+                      title='Midnight Café (Live) [HD]', extractor='Example', url='https://example.org/watch?id=123')
         db.execute(library['save'], ('origin', 'client', '', str(i), json.dumps(record)))
+    legacy = tmp / 'legacy.mp4'
+    legacy.touch()
+    record = dict(path=str(legacy), extractor='Generic', url='https://cdn.example.org/private-stream',
+                  pageUrl='https://example.org/old%20album')
+    db.execute('INSERT INTO receipts VALUES (?, ?, ?)', ('client', 'legacy', json.dumps(record)))
     db.commit()
     db.close()
 

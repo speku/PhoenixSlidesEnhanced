@@ -7,7 +7,7 @@ Make catalogue format changes in Image Download Core. When updating the codec, c
 ## Video Downloader receipts
 
 Phoenix Slides and Video Downloader both ship `video-receipts.json` from
-[Image Download Core](https://github.com/speku/image-download-core/tree/0f711a3ca9bbba169dcbb38d283d35243adf3bac)
-at revision `0f711a3ca9bbba169dcbb38d283d35243adf3bac`. Update the shared SQLite library
+[Image Download Core](https://github.com/speku/image-download-core/tree/59dc77a17dd803a2c5d7fdfc10a5abdab8d21be5)
+at revision `59dc77a17dd803a2c5d7fdfc10a5abdab8d21be5`. Update the shared SQLite library
 and tests upstream first. Phoenix Slides uses only the read-only projection.
 It never imports browser profiles, runs the downloader or migrates its database.

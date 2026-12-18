@@ -2,6 +2,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class DYVideoReceipt;
+
 typedef NS_OPTIONS(NSUInteger, DYImageSearchFields) {
 	DYImageSearchFieldRedditUser = 1 << 0,
 	DYImageSearchFieldSubreddit = 1 << 1,
@@ -10,10 +12,14 @@ typedef NS_OPTIONS(NSUInteger, DYImageSearchFields) {
 	DYImageSearchFieldFolder = 1 << 4,
 	DYImageSearchFieldImageName = 1 << 5,
 	DYImageSearchFieldMetadata = 1 << 6,
+	DYImageSearchFieldVideoTitle = 1 << 7,
+	DYImageSearchFieldVideoURL = 1 << 8,
+	DYImageSearchFieldMagpieURL = 1 << 9,
+	DYImageSearchFieldVideo = DYImageSearchFieldVideoTitle | DYImageSearchFieldVideoURL,
 	DYImageSearchFieldReddit = DYImageSearchFieldRedditUser | DYImageSearchFieldSubreddit |
 		DYImageSearchFieldRedditTitle | DYImageSearchFieldRedditOther,
 	DYImageSearchFieldAll = DYImageSearchFieldReddit | DYImageSearchFieldFolder |
-		DYImageSearchFieldImageName | DYImageSearchFieldMetadata,
+		DYImageSearchFieldImageName | DYImageSearchFieldMetadata | DYImageSearchFieldVideo | DYImageSearchFieldMagpieURL,
 };
 
 @interface DYImageSearchQuery : NSObject
@@ -26,6 +32,7 @@ typedef NS_OPTIONS(NSUInteger, DYImageSearchFields) {
 - (BOOL)matchesPath:(NSString *)path resolvedPath:(NSString *)resolvedPath
 		   rootPath:(NSString * _Nullable)rootPath enabledFields:(DYImageSearchFields)enabledFields
 	   catalogueFields:(NSDictionary<NSString *, NSString *> * _Nullable)catalogueFields
+	   videoReceipt:(DYVideoReceipt * _Nullable)videoReceipt
 		  cancelled:(BOOL (^ _Nullable)(void))cancelled;
 
 @end
