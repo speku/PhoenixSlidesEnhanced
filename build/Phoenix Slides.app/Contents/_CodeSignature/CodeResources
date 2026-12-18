@@ -100,7 +100,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			5CZAK6M9SdCFHgmIBEGgtr7wO6E=
+			A3SnJcLEdg8p9I/MO5rC37aEa00=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -244,7 +244,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			g+pAqGTjMVpQE1xu31r+6KBmE2g=
+			iDTdSeTgxgxaO5LunCA234xiixA=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -343,7 +343,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			K9WnGqK+IA2TFPHouOW3vps9XBw=
+			HUBkPCuwfjWTeW28dj6vNhLmz1U=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -437,7 +437,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			cVyI6nlW8yRpdDp8OPabA/2IIoc=
+			qZVsLH9LO8zlDBlGeDasdXFO4ho=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -522,11 +522,11 @@
 		</data>
 		<key>Resources/version.html</key>
 		<data>
-		5//CzcRt4DFasLzxAABHEg4ctDw=
+		LslVK1n8gWpkD3MEraVn8DYRc9s=
 		</data>
 		<key>Resources/video-receipts.json</key>
 		<data>
-		jbeXlSo67ZEfD5t9CqDq8OV4ZMQ=
+		ioSCechBQsotJ7wjIyNvZxCusNE=
 		</data>
 		<key>Resources/zh-Hant.lproj/CreeveyWindow.strings</key>
 		<dict>
@@ -568,7 +568,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			Dg5xbZex4fqJwotwycFnHR1qdNY=
+			r/4kuGAZ3GcS+pdIIMCD1o6wVMc=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -777,7 +777,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			KtYHrdggosz5yKz3AHCv1ZMbW+dqLRkTnAPr12bn728=
+			LgL5F+So3uKtwoD2Zihs53GQ7OgSqPQqJptAr+CUewA=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -921,7 +921,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			m+tULVOy5NZh7yJNGQiyPOuGybLBxQ9AabrKeSQJktI=
+			irXu930v8kkukWpGDAA22jMnm7ViI/YuSQxogW+MCkY=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -1020,7 +1020,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			pJ1gQx5wMUVXK54z/vucQ/M9tJH24YcSpwJPqwYy3Yc=
+			7++u7DT16CP5QKTL6Wu4+tQMytlixBwNptDMV1PWiho=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -1117,7 +1117,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			Gs3lVBu8XMp4QTZuZHxQmKJlY8q6CnmcEqn3dOKu5yE=
+			LWRGJqNn4Sh6tBBGcbuMA3psMf4Xl/TITHm6RWuKjU8=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -1222,14 +1222,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			b2G4nS1ZU7pAUv0sucqyZ7NaQ6Ccum6nJWyVy0sYjsQ=
+			6JbDR3bsfyDLnOf8ntr4obUfkcj3Qz+9nBqUkRVqtsM=
 			</data>
 		</dict>
 		<key>Resources/video-receipts.json</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			O0noZF5GMNkngVhKsMA5rSBQn/znJftppSIidLyHnq4=
+			FUimk7f5NORKu8fXHiL62ZtTG2weW+7HemVHzrXj/TE=
 			</data>
 		</dict>
 		<key>Resources/zh-Hant.lproj/CreeveyWindow.strings</key>
@@ -1272,7 +1272,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			ns3Wprw5g0tN3kQvm71punuzaYc9r3V6iFYuISf95GE=
+			FSSiCOT8MCwQ7ZUpBKYh48JQzfBUoosWQy9XRJYOcqw=
 			</data>
 			<key>optional</key>
 			<true/>

@@ -17,5 +17,5 @@
     "SELECT record FROM receipts_v2 WHERE instr(record, ?1) > 0",
     "SELECT record FROM receipts WHERE instr(record, ?1) > 0"
   ],
-  "projection": "SELECT json_extract(record, '$.path'), json_extract(record, '$.pageUrl'), json_extract(record, '$.size'), CASE WHEN lower(json_extract(record, '$.extractor')) NOT IN ('generic', 'html5mediaembed', '') THEN json_extract(record, '$.url') END FROM candidates WHERE json_valid(record)"
+  "projection": "SELECT json_extract(record, '$.path'), json_extract(record, '$.pageUrl'), json_extract(record, '$.size'), CASE WHEN lower(json_extract(record, '$.extractor')) NOT IN ('generic', 'html5mediaembed', '') THEN json_extract(record, '$.url') END, json_extract(record, '$.title') FROM candidates WHERE json_valid(record)"
 }
