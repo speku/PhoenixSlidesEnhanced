@@ -1,0 +1,21 @@
+{
+  "stateDirectory": "Video Downloader/state",
+  "database": "receipts.sqlite3",
+  "pageHashLength": 12,
+  "mediaHashLength": 10,
+  "schema": [
+    "CREATE TABLE IF NOT EXISTS receipts (client TEXT, key TEXT, record TEXT, PRIMARY KEY(client,key))",
+    "CREATE TABLE IF NOT EXISTS receipts_v2 (origin TEXT, client TEXT, scope TEXT, key TEXT, record TEXT, PRIMARY KEY(origin,client,scope,key))"
+  ],
+  "migrate": "INSERT OR IGNORE INTO receipts_v2 SELECT ?,client,'',key,record FROM receipts",
+  "clearLegacy": "DELETE FROM receipts",
+  "save": "INSERT OR REPLACE INTO receipts_v2 (origin,client,scope,key,record) VALUES (?,?,?,?,?)",
+  "get": "SELECT record FROM receipts_v2 WHERE origin=? AND client=? AND scope=? AND key=?",
+  "history": "SELECT record,scope FROM receipts_v2 WHERE origin=? AND client=? ORDER BY scope,key LIMIT 100 OFFSET ?",
+  "forget": "DELETE FROM receipts_v2 WHERE origin=? AND client=? AND scope=? AND key=?",
+  "sources": [
+    "SELECT record FROM receipts_v2 WHERE instr(record, ?1) > 0",
+    "SELECT record FROM receipts WHERE instr(record, ?1) > 0"
+  ],
+  "projection": "SELECT json_extract(record, '$.path'), json_extract(record, '$.pageUrl'), json_extract(record, '$.size'), CASE WHEN lower(json_extract(record, '$.extractor')) NOT IN ('generic', 'html5mediaembed', '') THEN json_extract(record, '$.url') END FROM candidates WHERE json_valid(record)"
+}
